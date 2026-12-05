@@ -110,19 +110,6 @@ public partial class MainWindow : Window
                 // Status já refletido na barra superior
             }
         });
-
-        // Inicializa WebView2 em segundo plano sem travar a Home
-        _ = Dispatcher.InvokeAsync(async () =>
-        {
-            try
-            {
-                await WebViewHost.InitializeAsync();
-            }
-            catch
-            {
-                _hud.ShowToast("WebView2 não encontrado. Instale o Microsoft Edge WebView2 Runtime.", "warning");
-            }
-        });
     }
 
     private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
@@ -141,43 +128,28 @@ public partial class MainWindow : Window
 
         foreach (var profile in StreamProfile.All)
         {
-            var accentColor = (Color)ColorConverter.ConvertFromString(profile.AccentColor);
-            var accentBrush = new SolidColorBrush(accentColor);
+            var logoTile = BuildBrandLogoTile(profile);
 
-            var badge = new Border
+            var stack = new StackPanel
             {
-                Width = 56,
-                Height = 56,
-                CornerRadius = new CornerRadius(14),
-                Background = accentBrush,
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(0, 0, 0, 22),
-                Child = new TextBlock
-                {
-                    Text = profile.Name.Substring(0, 1).ToUpperInvariant(),
-                    FontSize = 26,
-                    FontWeight = FontWeights.Black,
-                    Foreground = Brushes.White,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                }
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Stretch
             };
-
-            var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom };
-            stack.Children.Add(badge);
+            stack.Children.Add(logoTile);
             stack.Children.Add(new TextBlock
             {
                 Text = profile.Name,
-                FontSize = 24,
+                FontSize = 20,
                 FontWeight = FontWeights.Bold,
-                Foreground = Brushes.White
+                Foreground = Brushes.White,
+                Margin = new Thickness(4, 16, 0, 0)
             });
             stack.Children.Add(new TextBlock
             {
                 Text = profile.Subtitle,
-                FontSize = 14,
+                FontSize = 13,
                 Foreground = (Brush)FindResource("TextSecondaryBrush"),
-                Margin = new Thickness(0, 4, 0, 0)
+                Margin = new Thickness(4, 3, 0, 0)
             });
 
             var btn = new Button
@@ -188,9 +160,179 @@ public partial class MainWindow : Window
                 Tag = profile
             };
 
+            btn.GotFocus += (_, _) =>
+            {
+                var c = (Color)ColorConverter.ConvertFromString(profile.AccentColor);
+                HeroAmbientColorStop.Color = Color.FromArgb(0x88, c.R, c.G, c.B);
+                HeroServiceTag.Text = $"{profile.Name} • {profile.Subtitle}";
+            };
+
             btn.Click += async (_, _) => await OpenStreamAsync(profile);
             StreamsGrid.Children.Add(btn);
             _streamButtons.Add(btn);
+        }
+    }
+
+    private static UIElement BuildBrandLogoTile(StreamProfile profile)
+    {
+        switch (profile.Id)
+        {
+            case "youtube":
+            {
+                var playIcon = new Border
+                {
+                    Width = 42,
+                    Height = 30,
+                    CornerRadius = new CornerRadius(8),
+                    Background = new SolidColorBrush(Color.FromRgb(255, 0, 0)),
+                    Margin = new Thickness(0, 0, 8, 0),
+                    Child = new System.Windows.Shapes.Path
+                    {
+                        Data = Geometry.Parse("M 0,0 L 12,7 L 0,14 Z"),
+                        Fill = Brushes.White,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(3, 0, 0, 0)
+                    }
+                };
+                var row = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                row.Children.Add(playIcon);
+                row.Children.Add(new TextBlock
+                {
+                    Text = "YouTube",
+                    FontSize = 24,
+                    FontWeight = FontWeights.Black,
+                    Foreground = new SolidColorBrush(Color.FromRgb(18, 18, 18)),
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                return new Border
+                {
+                    Height = 112,
+                    CornerRadius = new CornerRadius(14),
+                    Background = Brushes.White,
+                    Child = row
+                };
+            }
+
+            case "netflix":
+            {
+                return new Border
+                {
+                    Height = 112,
+                    CornerRadius = new CornerRadius(14),
+                    Background = Brushes.White,
+                    Child = new TextBlock
+                    {
+                        Text = "NETFLIX",
+                        FontSize = 32,
+                        FontWeight = FontWeights.Black,
+                        Foreground = new SolidColorBrush(Color.FromRgb(229, 9, 20)),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                };
+            }
+
+            case "prime":
+            {
+                var sp = new StackPanel
+                {
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                sp.Children.Add(new TextBlock
+                {
+                    Text = "prime video",
+                    FontSize = 24,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = Brushes.White,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                });
+                sp.Children.Add(new System.Windows.Shapes.Path
+                {
+                    Data = Geometry.Parse("M 0,0 Q 34,14 68,0"),
+                    Stroke = Brushes.White,
+                    StrokeThickness = 3.2,
+                    StrokeStartLineCap = PenLineCap.Round,
+                    StrokeEndLineCap = PenLineCap.Round,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Margin = new Thickness(0, 4, 0, 0)
+                });
+                return new Border
+                {
+                    Height = 112,
+                    CornerRadius = new CornerRadius(14),
+                    Background = new LinearGradientBrush(
+                        Color.FromRgb(0, 168, 225),
+                        Color.FromRgb(0, 122, 184),
+                        90),
+                    Child = sp
+                };
+            }
+
+            case "disney":
+            {
+                var sp = new StackPanel
+                {
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                sp.Children.Add(new System.Windows.Shapes.Path
+                {
+                    Data = Geometry.Parse("M 0,14 Q 36,-8 72,10"),
+                    Stroke = new SolidColorBrush(Color.FromRgb(125, 211, 252)),
+                    StrokeThickness = 2.6,
+                    StrokeStartLineCap = PenLineCap.Round,
+                    StrokeEndLineCap = PenLineCap.Round,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Margin = new Thickness(0, 0, 0, -2)
+                });
+                sp.Children.Add(new TextBlock
+                {
+                    Text = "Disney+",
+                    FontSize = 30,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = Brushes.White,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                });
+                return new Border
+                {
+                    Height = 112,
+                    CornerRadius = new CornerRadius(14),
+                    Background = new LinearGradientBrush(
+                        Color.FromRgb(10, 29, 86),
+                        Color.FromRgb(17, 60, 207),
+                        45),
+                    Child = sp
+                };
+            }
+
+            default: // max
+            {
+                return new Border
+                {
+                    Height = 112,
+                    CornerRadius = new CornerRadius(14),
+                    Background = new LinearGradientBrush(
+                        Color.FromRgb(0, 17, 77),
+                        Color.FromRgb(0, 43, 231),
+                        45),
+                    Child = new TextBlock
+                    {
+                        Text = "max",
+                        FontSize = 38,
+                        FontWeight = FontWeights.Black,
+                        Foreground = Brushes.White,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                };
+            }
         }
     }
 
@@ -310,13 +452,26 @@ public partial class MainWindow : Window
         _currentView = "stream";
         HomeShellView.Visibility = Visibility.Collapsed;
         StreamingView.Visibility = Visibility.Visible;
+        StreamingView.UpdateLayout();
 
-        await WebViewHost.OpenStreamAsync(profile);
-        _ = _relayClient.SendStateAsync(BuildStateSnapshot());
+        try
+        {
+            await WebViewHost.OpenStreamAsync(profile);
+            _ = _relayClient.SendStateAsync(BuildStateSnapshot());
 
-        // Ensure transition overlay hides even if page takes a moment
-        await Task.Delay(1400);
-        _hud.HideTransition();
+            // Ensure transition overlay hides even if page takes a moment
+            await Task.Delay(1400);
+            _hud.HideTransition();
+        }
+        catch (Exception ex)
+        {
+            _activeStream = null;
+            _currentView = "home";
+            StreamingView.Visibility = Visibility.Collapsed;
+            HomeShellView.Visibility = Visibility.Visible;
+            _hud.HideTransition();
+            _hud.ShowToast($"Erro ao abrir {profile.Name}: {ex.Message}", "error");
+        }
     }
 
     private async Task ReturnToHomeAsync()

@@ -16,6 +16,7 @@ public sealed class WebViewHost : UserControl, IDisposable
         "Mozilla/5.0 (Roku; U; Roku OS 11.5; en) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/99.0.4844.84 Safari/537.36";
 
     private readonly WebView2 _webView;
+    private readonly System.Threading.SemaphoreSlim _initLock = new(1, 1);
     private CoreWebView2Environment? _environment;
     private string? _defaultUserAgent;
     private bool _isInitialized;
@@ -46,55 +47,65 @@ public sealed class WebViewHost : UserControl, IDisposable
     {
         if (_isInitialized) return;
 
-        Directory.CreateDirectory(UserDataFolderPath);
-
-        var options = new CoreWebView2EnvironmentOptions
+        await _initLock.WaitAsync();
+        try
         {
-            AdditionalBrowserArguments = "--autoplay-policy=no-user-gesture-required --disable-features=msEdgeMouseGestureSupported"
-        };
+            if (_isInitialized) return;
 
-        _environment = await CoreWebView2Environment.CreateAsync(
-            browserExecutableFolder: null,
-            userDataFolder: UserDataFolderPath,
-            options: options);
+            Directory.CreateDirectory(UserDataFolderPath);
 
-        await _webView.EnsureCoreWebView2Async(_environment);
+            var options = new CoreWebView2EnvironmentOptions
+            {
+                AdditionalBrowserArguments = "--autoplay-policy=no-user-gesture-required --disable-features=msEdgeMouseGestureSupported"
+            };
 
-        var core = _webView.CoreWebView2;
-        _defaultUserAgent = core.Settings.UserAgent;
+            _environment = await CoreWebView2Environment.CreateAsync(
+                browserExecutableFolder: null,
+                userDataFolder: UserDataFolderPath,
+                options: options);
 
-        core.Settings.AreDefaultContextMenusEnabled = false;
-        core.Settings.AreDevToolsEnabled = false;
-        core.Settings.IsStatusBarEnabled = false;
-        core.Settings.IsZoomControlEnabled = false;
-        core.Settings.AreBrowserAcceleratorKeysEnabled = true;
+            await _webView.EnsureCoreWebView2Async(_environment);
 
-        core.NewWindowRequested += (_, args) =>
+            var core = _webView.CoreWebView2;
+            _defaultUserAgent = core.Settings.UserAgent;
+
+            core.Settings.AreDefaultContextMenusEnabled = false;
+            core.Settings.AreDevToolsEnabled = false;
+            core.Settings.IsStatusBarEnabled = false;
+            core.Settings.IsZoomControlEnabled = false;
+            core.Settings.AreBrowserAcceleratorKeysEnabled = true;
+
+            core.NewWindowRequested += (_, args) =>
+            {
+                args.Handled = true;
+                if (!string.IsNullOrWhiteSpace(args.Uri))
+                {
+                    core.Navigate(args.Uri);
+                }
+            };
+
+            core.NavigationCompleted += (_, args) =>
+            {
+                if (args.IsSuccess)
+                {
+                    NavigationCompleted?.Invoke(core.Source ?? string.Empty);
+                }
+                else
+                {
+                    NavigationError?.Invoke($"Erro de navegação ({args.WebErrorStatus})");
+                }
+            };
+
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(LoadScript("tv-polish.js", FallbackTvPolishJs));
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(LoadScript("spatial-nav.js", FallbackSpatialNavJs));
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(LoadScript("player-hooks.js", FallbackPlayerHooksJs));
+
+            _isInitialized = true;
+        }
+        finally
         {
-            args.Handled = true;
-            if (!string.IsNullOrWhiteSpace(args.Uri))
-            {
-                core.Navigate(args.Uri);
-            }
-        };
-
-        core.NavigationCompleted += (_, args) =>
-        {
-            if (args.IsSuccess)
-            {
-                NavigationCompleted?.Invoke(core.Source ?? string.Empty);
-            }
-            else
-            {
-                NavigationError?.Invoke($"Erro de navegação ({args.WebErrorStatus})");
-            }
-        };
-
-        await core.AddScriptToExecuteOnDocumentCreatedAsync(LoadScript("tv-polish.js", FallbackTvPolishJs));
-        await core.AddScriptToExecuteOnDocumentCreatedAsync(LoadScript("spatial-nav.js", FallbackSpatialNavJs));
-        await core.AddScriptToExecuteOnDocumentCreatedAsync(LoadScript("player-hooks.js", FallbackPlayerHooksJs));
-
-        _isInitialized = true;
+            _initLock.Release();
+        }
     }
 
     public async Task OpenStreamAsync(StreamProfile profile)
