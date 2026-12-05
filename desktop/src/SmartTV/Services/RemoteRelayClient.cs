@@ -164,7 +164,10 @@ public sealed class RemoteRelayClient : IAsyncDisposable, IDisposable
                 continue;
             }
 
-            SetStatus(attempt == 0 ? ConnectionStatus.Connecting : ConnectionStatus.Reconnecting);
+            if (attempt == 0)
+            {
+                SetStatus(ConnectionStatus.Connecting);
+            }
 
             using var ws = new ClientWebSocket();
             ws.Options.KeepAliveInterval = HeartbeatInterval;
@@ -172,18 +175,10 @@ public sealed class RemoteRelayClient : IAsyncDisposable, IDisposable
 
             try
             {
-                using var wakingCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                var wakingTask = Task.Delay(WakingThreshold, wakingCts.Token).ContinueWith(t =>
-                {
-                    if (!t.IsCanceled && _status is ConnectionStatus.Connecting or ConnectionStatus.Reconnecting)
-                        SetStatus(ConnectionStatus.WakingServer);
-                }, TaskScheduler.Default);
-
                 using var connectTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                connectTimeoutCts.CancelAfter(TimeSpan.FromSeconds(45));
+                connectTimeoutCts.CancelAfter(TimeSpan.FromSeconds(15));
 
                 await ws.ConnectAsync(uri, connectTimeoutCts.Token).ConfigureAwait(false);
-                wakingCts.Cancel();
 
                 attempt = 0;
 
@@ -217,7 +212,7 @@ public sealed class RemoteRelayClient : IAsyncDisposable, IDisposable
                 break;
 
             attempt++;
-            SetStatus(ConnectionStatus.Reconnecting);
+            SetStatus(ConnectionStatus.Disconnected);
             var delaySeconds = Math.Min(30, (int)Math.Pow(2, Math.Min(attempt, 5)));
             try
             {
