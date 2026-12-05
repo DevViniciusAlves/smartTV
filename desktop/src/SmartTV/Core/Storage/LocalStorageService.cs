@@ -199,7 +199,11 @@ public sealed class LocalStorageService
                 var json = File.ReadAllText(_settingsPath, Encoding.UTF8);
                 var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
                 if (loaded is not null)
+                {
+                    loaded.RelayUrl = "wss://smarttv-t25i.onrender.com";
+                    loaded.RemoteWebBaseUrl = "https://smartvv.vercel.app";
                     return loaded;
+                }
             }
         }
         catch

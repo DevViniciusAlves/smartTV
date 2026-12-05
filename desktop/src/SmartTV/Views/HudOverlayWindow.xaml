@@ -5,13 +5,15 @@
         AllowsTransparency="True"
         Background="Transparent"
         ShowInTaskbar="False"
-        Topmost="True"
+        Topmost="False"
         Focusable="False"
+        FontFamily="Faktum Medium, Faktum, Segoe UI Variable, Segoe UI"
         ResizeMode="NoResize">
 
-    <Grid IsHitTestVisible="False">
+    <Grid>
         <!-- Fullscreen Transition / Saving / Exiting Overlay -->
         <Border x:Name="TransitionOverlay"
+                IsHitTestVisible="False"
                 Background="#E60B0E14"
                 Visibility="Collapsed">
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
@@ -92,22 +94,24 @@
             </StackPanel>
         </Border>
 
-        <!-- Quick Menu Bar (Bottom-Center, shown on MENU inside stream) -->
+        <!-- Quick Menu Bar (Bottom-Center, shown on F / MENU inside stream) -->
         <Border x:Name="QuickMenuBar"
                 VerticalAlignment="Bottom"
                 HorizontalAlignment="Center"
                 Margin="0,0,0,36"
-                Background="#F0141923"
+                Background="#F5141923"
                 BorderBrush="#38BDF8"
                 BorderThickness="1.5"
                 CornerRadius="18"
-                Padding="24,14"
+                Padding="20,14"
+                IsHitTestVisible="True"
                 Visibility="Collapsed">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Text="MENU RÁPIDO" FontSize="13" FontWeight="Bold" Foreground="#38BDF8" Margin="0,0,18,0" VerticalAlignment="Center"/>
-                <TextBlock x:Name="QuickMenuHintText"
-                           Text="HOME: Início   •   BACK: Voltar   •   VOL+/VOL-: Volume   •   MENU: Fechar"
-                           FontSize="15" Foreground="#E2E8F0" VerticalAlignment="Center"/>
+                <TextBlock x:Name="QuickMenuHintText" Text="MENU RÁPIDO" FontSize="13" FontWeight="Bold" Foreground="#38BDF8" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                <Button Content="Voltar ao Início" Style="{StaticResource PrimaryButtonStyle}" Padding="16,9" Margin="0,0,10,0" Click="BtnQuickHome_Click"/>
+                <Button Content="Conexão" Style="{StaticResource TopBarButtonStyle}" Padding="16,9" Margin="0,0,10,0" Click="BtnQuickConnection_Click"/>
+                <Button Content="Sair do App" Style="{StaticResource TopBarButtonStyle}" Padding="16,9" Margin="0,0,10,0" Click="BtnQuickExit_Click"/>
+                <Button Content="Fechar (F)" Style="{StaticResource TopBarButtonStyle}" Padding="14,9" Click="BtnQuickClose_Click"/>
             </StackPanel>
         </Border>
     </Grid>

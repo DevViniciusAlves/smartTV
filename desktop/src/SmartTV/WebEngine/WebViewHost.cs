@@ -25,6 +25,7 @@ public sealed class WebViewHost : UserControl, IDisposable
     public StreamProfile? CurrentStream { get; private set; }
     public event Action<string>? NavigationCompleted;
     public event Action<string>? NavigationError;
+    public event Action<string>? ShortcutRequested;
 
     public WebViewHost()
     {
@@ -96,9 +97,38 @@ public sealed class WebViewHost : UserControl, IDisposable
                 }
             };
 
+            core.WebMessageReceived += (_, args) =>
+            {
+                try
+                {
+                    var msg = args.TryGetWebMessageAsString();
+                    if (!string.IsNullOrWhiteSpace(msg) && msg.StartsWith("SHORTCUT:", StringComparison.Ordinal))
+                    {
+                        ShortcutRequested?.Invoke(msg.Substring("SHORTCUT:".Length));
+                    }
+                }
+                catch { }
+            };
+
             await core.AddScriptToExecuteOnDocumentCreatedAsync(LoadScript("tv-polish.js", FallbackTvPolishJs));
             await core.AddScriptToExecuteOnDocumentCreatedAsync(LoadScript("spatial-nav.js", FallbackSpatialNavJs));
             await core.AddScriptToExecuteOnDocumentCreatedAsync(LoadScript("player-hooks.js", FallbackPlayerHooksJs));
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(@"
+                window.addEventListener('keydown', function(e) {
+                    const tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase();
+                    const typing = tag === 'input' || tag === 'textarea' || (document.activeElement && document.activeElement.isContentEditable);
+                    if (!typing && !e.ctrlKey && !e.altKey && (e.key === 'f' || e.key === 'F')) {
+                        e.preventDefault();
+                        window.chrome && window.chrome.webview && window.chrome.webview.postMessage('SHORTCUT:QUICK_MENU');
+                    } else if (e.key === 'F11') {
+                        e.preventDefault();
+                        window.chrome && window.chrome.webview && window.chrome.webview.postMessage('SHORTCUT:TOGGLE_FULLSCREEN');
+                    } else if (e.key === 'Home' && !typing) {
+                        e.preventDefault();
+                        window.chrome && window.chrome.webview && window.chrome.webview.postMessage('SHORTCUT:HOME');
+                    }
+                }, true);
+            ");
 
             _isInitialized = true;
         }

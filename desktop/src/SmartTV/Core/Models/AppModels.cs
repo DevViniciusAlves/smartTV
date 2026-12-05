@@ -60,8 +60,8 @@ public sealed class PairedDevice
 /// </summary>
 public sealed class AppSettings
 {
-    public string RelayUrl { get; set; } = "wss://smarttv-relay.onrender.com/ws";
-    public string RemoteWebBaseUrl { get; set; } = "https://smarttv-relay.onrender.com";
+    public string RelayUrl { get; set; } = "wss://smarttv-t25i.onrender.com";
+    public string RemoteWebBaseUrl { get; set; } = "https://smartvv.vercel.app";
     public bool AutoLockInputOnRemote { get; set; } = true;
     public int VolumeStep { get; set; } = 5;
     public bool StartWithWindows { get; set; } = false;

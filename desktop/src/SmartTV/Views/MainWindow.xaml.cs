@@ -405,6 +405,47 @@ public partial class MainWindow : Window
         {
             _hud.HideTransition();
         });
+
+        WebViewHost.ShortcutRequested += shortcut => Dispatcher.Invoke(() =>
+        {
+            if (shortcut == "QUICK_MENU")
+            {
+                _hud.ToggleQuickMenu(_activeStream?.Name ?? "SmartTV");
+            }
+            else if (shortcut == "TOGGLE_FULLSCREEN")
+            {
+                ToggleFullscreen();
+            }
+            else if (shortcut == "HOME")
+            {
+                _ = ReturnToHomeAsync();
+            }
+        });
+
+        _hud.QuickMenuAction += action => Dispatcher.Invoke(() =>
+        {
+            if (action == "HOME")
+            {
+                _ = ReturnToHomeAsync();
+            }
+            else if (action == "CONNECTION")
+            {
+                _ = ReturnToHomeAsync();
+                OpenConnectionModal();
+            }
+            else if (action == "EXIT")
+            {
+                _ = ShutdownGracefullyAsync();
+            }
+            else if (action == "CLOSE")
+            {
+                Activate();
+                if (_currentView == "stream")
+                {
+                    WebViewHost.Focus();
+                }
+            }
+        });
     }
 
     private TvStateSnapshot BuildStateSnapshot()
@@ -517,6 +558,11 @@ public partial class MainWindow : Window
     {
         string action = args.Action.ToUpperInvariant();
 
+        if (action != "TOGGLE_INPUT_LOCK" && action != "MINIMIZE_WINDOW" && !_inputLockService.IsLocked)
+        {
+            _inputLockService.Lock("Modo Controle ativo");
+        }
+
         switch (action)
         {
             case "VOL_UP":
@@ -611,6 +657,8 @@ public partial class MainWindow : Window
         }
     }
 
+    private int _selectedStreamIndex = 0;
+
     private void HandleHomeDPad(string action)
     {
         if (action == "BACK")
@@ -621,32 +669,30 @@ public partial class MainWindow : Window
 
         if (action == "OK" || action == "KEY_ENTER")
         {
-            if (Keyboard.FocusedElement is Button focusedBtn)
+            if (_streamButtons.Count > 0 && _selectedStreamIndex >= 0 && _selectedStreamIndex < _streamButtons.Count)
             {
-                focusedBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var btn = _streamButtons[_selectedStreamIndex];
+                btn.Focus();
+                btn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             }
             return;
         }
 
-        FocusNavigationDirection? dir = action switch
-        {
-            "UP" => FocusNavigationDirection.Up,
-            "DOWN" => FocusNavigationDirection.Down,
-            "LEFT" => FocusNavigationDirection.Left,
-            "RIGHT" => FocusNavigationDirection.Right,
-            _ => null
-        };
+        if (_streamButtons.Count == 0) return;
 
-        if (dir.HasValue)
+        if (action == "LEFT")
         {
-            if (Keyboard.FocusedElement is UIElement el)
-            {
-                el.MoveFocus(new TraversalRequest(dir.Value));
-            }
-            else if (_streamButtons.Count > 0)
-            {
-                _streamButtons[0].Focus();
-            }
+            _selectedStreamIndex = (_selectedStreamIndex - 1 + _streamButtons.Count) % _streamButtons.Count;
+            _streamButtons[_selectedStreamIndex].Focus();
+        }
+        else if (action == "RIGHT")
+        {
+            _selectedStreamIndex = (_selectedStreamIndex + 1) % _streamButtons.Count;
+            _streamButtons[_selectedStreamIndex].Focus();
+        }
+        else if (action == "UP" || action == "DOWN")
+        {
+            _streamButtons[_selectedStreamIndex].Focus();
         }
     }
 
@@ -684,7 +730,14 @@ public partial class MainWindow : Window
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if ((e.Key == Key.F || e.Key == Key.F11) && Keyboard.FocusedElement is not TextBox)
+        if (e.Key == Key.F && Keyboard.FocusedElement is not TextBox)
+        {
+            _hud.ToggleQuickMenu(_activeStream?.Name ?? "SmartTV");
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == Key.F11 && Keyboard.FocusedElement is not TextBox)
         {
             ToggleFullscreen();
             e.Handled = true;
@@ -774,6 +827,8 @@ public partial class MainWindow : Window
             : _currentPairCode;
     }
 
+    private bool _pairCodeSyncedOnce = false;
+
     private void OpenConnectionModal()
     {
         CloseAllModals();
@@ -788,8 +843,9 @@ public partial class MainWindow : Window
         DisplayPairCode(saved, persist: true);
         ConnectionModal.Visibility = Visibility.Visible;
 
-        if (_relayClient.Status == ConnectionStatus.Connected)
+        if (!_pairCodeSyncedOnce && _relayClient.Status == ConnectionStatus.Connected)
         {
+            _pairCodeSyncedOnce = true;
             _ = _relayClient.RequestPairCodeAsync();
         }
     }

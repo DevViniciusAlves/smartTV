@@ -128,41 +128,16 @@ public sealed class InputLockService : IDisposable
         {
             var hookStruct = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
 
-            // Always allow injected (synthetic/remote) keyboard events through.
+            // Ignore injected (synthetic/remote) keyboard events.
             if ((hookStruct.flags & LLKHF_INJECTED) != 0)
                 return CallNextHookEx(_keyboardHookId, nCode, wParam, lParam);
 
             var msg = wParam.ToInt32();
-            var isKeyDown = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
-            var isKeyUp = msg == WM_KEYUP || msg == WM_SYSKEYUP;
-
-            // Emergency shortcut 1: Hold ESC for 3 seconds
-            if (hookStruct.vkCode == VK_ESCAPE)
+            if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN)
             {
-                if (isKeyDown)
-                {
-                    _escHeldSinceUtc ??= DateTime.UtcNow;
-                    if (DateTime.UtcNow - _escHeldSinceUtc.Value >= EmergencyEscHoldDuration)
-                    {
-                        Unlock("Atalho de emergência");
-                        return (IntPtr)1;
-                    }
-                }
-                else if (isKeyUp)
-                {
-                    _escHeldSinceUtc = null;
-                }
+                // Auto-switch back to PC mode as soon as user touches physical keyboard
+                Unlock("Modo Mouse/Teclado ativo");
             }
-
-            // Emergency shortcut 2: Ctrl + Shift + Alt + U
-            if (isKeyDown && hookStruct.vkCode == VK_U && IsEmergencyComboPressed())
-            {
-                Unlock("Atalho de emergência");
-                return (IntPtr)1;
-            }
-
-            // Block physical keyboard event
-            return (IntPtr)1;
         }
 
         return CallNextHookEx(_keyboardHookId, nCode, wParam, lParam);
@@ -174,12 +149,12 @@ public sealed class InputLockService : IDisposable
         {
             var hookStruct = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
 
-            // Always allow injected (synthetic/remote) mouse events through.
+            // Ignore injected (synthetic/remote) mouse events.
             if ((hookStruct.flags & LLMHF_INJECTED) != 0)
                 return CallNextHookEx(_mouseHookId, nCode, wParam, lParam);
 
-            // Block physical mouse event
-            return (IntPtr)1;
+            // Auto-switch back to PC mode as soon as user moves or clicks physical mouse
+            Unlock("Modo Mouse/Teclado ativo");
         }
 
         return CallNextHookEx(_mouseHookId, nCode, wParam, lParam);

@@ -58,11 +58,8 @@ export function MediaControls({
     return () => stopRepeat();
   }, [stopRepeat]);
 
-  const handleTap = (action: RemoteAction) => (
-    e: React.PointerEvent<HTMLButtonElement>
-  ) => {
+  const handleTap = (action: RemoteAction) => () => {
     if (disabled) return;
-    e.preventDefault();
     vibrate(12);
     onAction(action);
   };
@@ -85,40 +82,40 @@ export function MediaControls({
   };
 
   return (
-    <div className="space-y-2.5 select-none">
+    <div className="space-y-1.5 select-none">
       {/* Row 1: Voltar, Início, Menu */}
-      <div className="grid grid-cols-3 gap-2.5">
+      <div className="grid grid-cols-3 gap-1.5">
         <button
           type="button"
           disabled={disabled}
-          onPointerDown={handleTap("BACK")}
-          className="flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-remote-elevated border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
+          onClick={handleTap("BACK")}
+          className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-remote-elevated border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
         >
-          <ArrowLeft className="h-4 w-4" />
+          <ArrowLeft className="h-3.5 w-3.5" />
           <span>Voltar</span>
         </button>
         <button
           type="button"
           disabled={disabled}
-          onPointerDown={handleTap("HOME")}
-          className="flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-remote-elevated border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
+          onClick={handleTap("HOME")}
+          className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-remote-elevated border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
         >
-          <Home className="h-4 w-4" />
+          <Home className="h-3.5 w-3.5" />
           <span>Início</span>
         </button>
         <button
           type="button"
           disabled={disabled}
-          onPointerDown={handleTap("MENU")}
-          className="flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-remote-elevated border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
+          onClick={handleTap("MENU")}
+          className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-remote-elevated border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
         >
-          <Menu className="h-4 w-4" />
+          <Menu className="h-3.5 w-3.5" />
           <span>Menu</span>
         </button>
       </div>
 
       {/* Row 2: Vol -, Play/Pause, Vol + */}
-      <div className="grid grid-cols-3 gap-2.5">
+      <div className="grid grid-cols-3 gap-1.5">
         <button
           type="button"
           disabled={disabled}
@@ -126,18 +123,18 @@ export function MediaControls({
           onPointerUp={stopRepeat}
           onPointerLeave={stopRepeat}
           onPointerCancel={stopRepeat}
-          className="flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-remote-elevated border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
+          className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-remote-elevated border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
         >
-          <Volume1 className="h-4 w-4" />
+          <Volume1 className="h-3.5 w-3.5" />
           <span>Vol −</span>
         </button>
         <button
           type="button"
           disabled={disabled}
-          onPointerDown={handleTap("PLAY_PAUSE")}
-          className="flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-remote-elevated border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
+          onClick={handleTap("PLAY_PAUSE")}
+          className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-remote-elevated border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
         >
-          <Play className="h-4 w-4 fill-current" />
+          <Play className="h-3.5 w-3.5 fill-current" />
           <span>Play</span>
         </button>
         <button
@@ -147,48 +144,48 @@ export function MediaControls({
           onPointerUp={stopRepeat}
           onPointerLeave={stopRepeat}
           onPointerCancel={stopRepeat}
-          className="flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-remote-elevated border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
+          className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-remote-elevated border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
         >
-          <Volume2 className="h-4 w-4" />
+          <Volume2 className="h-3.5 w-3.5" />
           <span>Vol +</span>
         </button>
       </div>
 
       {/* Row 3: Tela Cheia & Minimizar */}
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-2 gap-1.5">
         <button
           type="button"
           disabled={disabled}
-          onPointerDown={handleTap("TOGGLE_FULLSCREEN")}
-          className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-remote-elevated border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
+          onClick={handleTap("TOGGLE_FULLSCREEN")}
+          className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-remote-elevated border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
         >
-          <Maximize2 className="h-4 w-4" />
+          <Maximize2 className="h-3.5 w-3.5" />
           <span>Tela Cheia</span>
         </button>
         <button
           type="button"
           disabled={disabled}
-          onPointerDown={handleTap("MINIMIZE_WINDOW")}
-          className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-remote-elevated border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
+          onClick={handleTap("MINIMIZE_WINDOW")}
+          className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-remote-elevated border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
         >
-          <Minimize2 className="h-4 w-4" />
+          <Minimize2 className="h-3.5 w-3.5" />
           <span>Minimizar</span>
         </button>
       </div>
 
       {/* Row 4: Mute & Power/Sair */}
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-2 gap-1.5">
         <button
           type="button"
           disabled={disabled}
-          onPointerDown={handleTap("MUTE")}
-          className={`flex h-11 items-center justify-center gap-1.5 rounded-2xl border text-xs font-medium shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition ${
+          onClick={handleTap("MUTE")}
+          className={`flex h-9 items-center justify-center gap-1.5 rounded-xl border text-xs font-medium shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition ${
             muted
               ? "bg-rose-500/20 border-rose-500/40 text-rose-200"
               : "bg-remote-elevated border-remote-border text-zinc-200"
           }`}
         >
-          <VolumeX className="h-4 w-4" />
+          <VolumeX className="h-3.5 w-3.5" />
           <span>{muted ? "Sem Som" : "Mudo"}</span>
         </button>
         <button
@@ -198,9 +195,9 @@ export function MediaControls({
             vibrate(15);
             setConfirmExit(true);
           }}
-          className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-rose-950/40 border border-rose-500/30 text-xs font-medium text-rose-300 shadow-tactile hover:bg-rose-950/60 active:scale-95 disabled:opacity-40 transition"
+          className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-rose-950/40 border border-rose-500/30 text-xs font-medium text-rose-300 shadow-tactile hover:bg-rose-950/60 active:scale-95 disabled:opacity-40 transition"
         >
-          <Power className="h-4 w-4" />
+          <Power className="h-3.5 w-3.5" />
           <span>Sair / Power</span>
         </button>
       </div>

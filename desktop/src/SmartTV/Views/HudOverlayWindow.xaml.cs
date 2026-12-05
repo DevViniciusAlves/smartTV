@@ -11,6 +11,8 @@ public partial class HudOverlayWindow : Window
     private readonly DispatcherTimer _toastTimer;
     private readonly DispatcherTimer _quickMenuTimer;
 
+    public event Action<string>? QuickMenuAction;
+
     public HudOverlayWindow()
     {
         InitializeComponent();
@@ -115,15 +117,45 @@ public partial class HudOverlayWindow : Window
             {
                 QuickMenuBar.Visibility = Visibility.Collapsed;
                 _quickMenuTimer.Stop();
+                Owner?.Activate();
+                QuickMenuAction?.Invoke("CLOSE");
             }
             else
             {
-                string prefix = string.IsNullOrWhiteSpace(streamName) ? "" : $"{streamName}   •   ";
-                QuickMenuHintText.Text = $"{prefix}HOME: Início   •   BACK: Voltar   •   VOL+/VOL-: Volume   •   MENU: Fechar";
+                QuickMenuHintText.Text = string.IsNullOrWhiteSpace(streamName)
+                    ? "MENU RÁPIDO"
+                    : streamName.ToUpperInvariant();
                 QuickMenuBar.Visibility = Visibility.Visible;
                 _quickMenuTimer.Stop();
-                _quickMenuTimer.Start();
             }
         });
+    }
+
+    private void BtnQuickHome_Click(object sender, RoutedEventArgs e)
+    {
+        QuickMenuBar.Visibility = Visibility.Collapsed;
+        Owner?.Activate();
+        QuickMenuAction?.Invoke("HOME");
+    }
+
+    private void BtnQuickConnection_Click(object sender, RoutedEventArgs e)
+    {
+        QuickMenuBar.Visibility = Visibility.Collapsed;
+        Owner?.Activate();
+        QuickMenuAction?.Invoke("CONNECTION");
+    }
+
+    private void BtnQuickExit_Click(object sender, RoutedEventArgs e)
+    {
+        QuickMenuBar.Visibility = Visibility.Collapsed;
+        Owner?.Activate();
+        QuickMenuAction?.Invoke("EXIT");
+    }
+
+    private void BtnQuickClose_Click(object sender, RoutedEventArgs e)
+    {
+        QuickMenuBar.Visibility = Visibility.Collapsed;
+        Owner?.Activate();
+        QuickMenuAction?.Invoke("CLOSE");
     }
 }

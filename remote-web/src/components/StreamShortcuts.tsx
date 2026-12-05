@@ -40,7 +40,7 @@ export function StreamShortcuts({
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-1.5">
         {STREAMS.map((stream, index) => {
           const isActive = activeStream === stream.id;
           const isFullWidth = index === 0; // YouTube (Modo TV) destaque no topo
@@ -61,7 +61,7 @@ export function StreamShortcuts({
                   ? `0 0 18px ${stream.accentColor}40, inset 0 1px 0 rgba(255,255,255,0.12)`
                   : undefined,
               }}
-              className={`group relative flex items-center justify-between overflow-hidden rounded-2xl border px-3.5 py-2.5 text-left transition active:scale-[0.97] disabled:opacity-40 ${
+              className={`group relative flex items-center justify-between overflow-hidden rounded-xl border px-3 py-1.5 text-left transition active:scale-[0.97] disabled:opacity-40 ${
                 isFullWidth ? "col-span-2" : ""
               } ${
                 isActive
@@ -69,17 +69,14 @@ export function StreamShortcuts({
                   : "bg-remote-surface border-remote-border text-zinc-200 hover:border-zinc-700 shadow-tactile"
               }`}
             >
-              <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
                 <span
-                  className="h-3 w-3 shrink-0 rounded-full shadow-sm"
+                  className="h-2.5 w-2.5 shrink-0 rounded-full shadow-sm"
                   style={{ backgroundColor: stream.accentColor }}
                 />
                 <div className="min-w-0">
-                  <div className="truncate text-sm font-semibold leading-tight">
+                  <div className="truncate text-xs font-semibold leading-tight">
                     {stream.name}
-                  </div>
-                  <div className="truncate text-[10px] text-zinc-400">
-                    {stream.subtitle}
                   </div>
                 </div>
               </div>
