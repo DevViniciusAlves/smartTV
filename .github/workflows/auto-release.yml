@@ -1,0 +1,164 @@
+name: Auto Release SmartTV Desktop
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'desktop/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish SmartTV.exe
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Compute next version
+        id: version
+        shell: pwsh
+        run: |
+          $versionFile = "desktop/VERSION"
+          if (-not (Test-Path $versionFile)) {
+            throw "Arquivo $versionFile nao encontrado."
+          }
+
+          $baseVersion = (Get-Content $versionFile -Raw).Trim()
+          if ($baseVersion -notmatch '^\d+\.\d+$') {
+            throw "Formato invalido em desktop/VERSION: '$baseVersion'. Esperado MAJOR.MINOR (ex: 1.0)."
+          }
+
+          $pattern = "v$baseVersion.*"
+          $tags = git tag -l $pattern
+          $maxPatch = -1
+
+          foreach ($tag in $tags) {
+            if ($tag -match "^v$([regex]::Escape($baseVersion))\.(\d+)$") {
+              $patch = [int]$Matches[1]
+              if ($patch -gt $maxPatch) {
+                $maxPatch = $patch
+              }
+            }
+          }
+
+          if ($maxPatch -lt 0) {
+            $nextPatch = 0
+            $prevTag = ""
+          } else {
+            $nextPatch = $maxPatch + 1
+            $prevTag = "v$baseVersion.$maxPatch"
+          }
+
+          $nextVersion = "$baseVersion.$nextPatch"
+          $nextTag = "v$nextVersion"
+
+          Write-Host "Base version: $baseVersion"
+          Write-Host "Previous tag: $prevTag"
+          Write-Host "Next version: $nextVersion ($nextTag)"
+
+          "next_version=$nextVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "next_tag=$nextTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "prev_tag=$prevTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish SmartTV (Single-File win-x64)
+        shell: pwsh
+        run: |
+          $v = "${{ steps.version.outputs.next_version }}"
+          dotnet publish desktop/src/SmartTV/SmartTV.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            -p:Version=$v `
+            -p:AssemblyVersion="$v.0" `
+            -p:FileVersion="$v.0" `
+            -p:InformationalVersion=$v `
+            -o ./publish
+
+          if (-not (Test-Path "./publish/SmartTV.exe")) {
+            throw "SmartTV.exe nao foi gerado em ./publish/SmartTV.exe"
+          }
+
+      - name: Generate SHA-256 and latest.json
+        id: manifest
+        shell: pwsh
+        run: |
+          $nextVersion = "${{ steps.version.outputs.next_version }}"
+          $nextTag = "${{ steps.version.outputs.next_tag }}"
+          $prevTag = "${{ steps.version.outputs.prev_tag }}"
+          $exePath = "./publish/SmartTV.exe"
+
+          $sha256 = (Get-FileHash -Path $exePath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $publishedAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+
+          if (-not [string]::IsNullOrWhiteSpace($prevTag)) {
+            $commits = git log "$prevTag..HEAD" --pretty=format:"- %s (%h)" -- desktop/
+          } else {
+            $commits = git log -n 10 --pretty=format:"- %s (%h)" -- desktop/
+          }
+
+          if (-not $commits) {
+            $notes = "Release $nextTag"
+          } else {
+            $notes = ($commits -join "`n")
+          }
+
+          $downloadUrl = "https://github.com/DevViniciusAlves/smartTV/releases/download/$nextTag/SmartTV.exe"
+
+          $manifestObj = [ordered]@{
+            version     = $nextVersion
+            tag         = $nextTag
+            assetName   = "SmartTV.exe"
+            downloadUrl = $downloadUrl
+            sha256      = $sha256
+            publishedAt = $publishedAt
+            notes       = $notes
+          }
+
+          $json = $manifestObj | ConvertTo-Json -Depth 4
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "publish/latest.json"), $json, $utf8NoBom)
+
+          $releaseNotes = @"
+          ## SmartTV $nextTag
+
+          ### Alteracoes
+          $notes
+
+          ### Verificacao
+          - **Arquivo:** ``SmartTV.exe``
+          - **SHA-256:** ``$sha256``
+          "@
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "publish/RELEASE_NOTES.md"), $releaseNotes, $utf8NoBom)
+
+          Write-Host "SHA-256: $sha256"
+          Write-Host "latest.json:"
+          Write-Host $json
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.next_tag }}
+          name: SmartTV ${{ steps.version.outputs.next_tag }}
+          body_path: ./publish/RELEASE_NOTES.md
+          draft: false
+          prerelease: false
+          files: |
+            ./publish/SmartTV.exe
+            ./publish/latest.json

@@ -1,0 +1,173 @@
+export interface StreamApp {
+  id: "youtube" | "netflix" | "prime" | "disney" | "max";
+  name: string;
+  subtitle: string;
+  url: string;
+  useTvUserAgent: boolean;
+  accentColor: string;
+}
+
+export const STREAMS: readonly StreamApp[] = [
+  {
+    id: "youtube",
+    name: "YouTube",
+    subtitle: "Modo TV",
+    url: "https://www.youtube.com/tv",
+    useTvUserAgent: true,
+    accentColor: "#FF0000",
+  },
+  {
+    id: "netflix",
+    name: "Netflix",
+    subtitle: "Séries e Filmes",
+    url: "https://www.netflix.com/browse",
+    useTvUserAgent: false,
+    accentColor: "#E50914",
+  },
+  {
+    id: "prime",
+    name: "Prime Video",
+    subtitle: "Amazon Originals",
+    url: "https://www.primevideo.com",
+    useTvUserAgent: false,
+    accentColor: "#00A8E1",
+  },
+  {
+    id: "disney",
+    name: "Disney+",
+    subtitle: "Disney, Pixar, Marvel",
+    url: "https://www.disneyplus.com",
+    useTvUserAgent: false,
+    accentColor: "#113CCF",
+  },
+  {
+    id: "max",
+    name: "Max",
+    subtitle: "HBO e Filmes",
+    url: "https://play.max.com",
+    useTvUserAgent: false,
+    accentColor: "#002BE7",
+  },
+] as const;
+
+export type RemoteAction =
+  | "UP"
+  | "DOWN"
+  | "LEFT"
+  | "RIGHT"
+  | "OK"
+  | "BACK"
+  | "HOME"
+  | "MENU"
+  | "PLAY_PAUSE"
+  | "REWIND"
+  | "FORWARD"
+  | "VOL_UP"
+  | "VOL_DOWN"
+  | "MUTE"
+  | "SET_VOLUME"
+  | "OPEN_STREAM"
+  | "TEXT_INPUT"
+  | "KEY_BACKSPACE"
+  | "KEY_ENTER"
+  | "MOUSE_MOVE"
+  | "MOUSE_CLICK"
+  | "TOGGLE_INPUT_LOCK"
+  | "CHECK_UPDATES"
+  | "EXIT_APP";
+
+export interface TvState {
+  volume: number;
+  muted: boolean;
+  activeStream: string | null;
+  currentView: string;
+  inputLocked: boolean;
+  tvName: string;
+  appVersion: string;
+}
+
+export const DEFAULT_TV_STATE: TvState = {
+  volume: 50,
+  muted: false,
+  activeStream: null,
+  currentView: "home",
+  inputLocked: false,
+  tvName: "SmartTV",
+  appVersion: "1.0.0",
+};
+
+export type ConnectionStatus =
+  | "CONNECTED"
+  | "CONNECTING"
+  | "RECONNECTING"
+  | "WAKING_SERVER"
+  | "DISCONNECTED"
+  | "TV_OFFLINE";
+
+export type PhoneToRelayMessage =
+  | {
+      type: "JOIN_WITH_CODE";
+      code: string;
+      phoneId: string;
+      deviceName: string;
+    }
+  | {
+      type: "AUTH_RECONNECT";
+      tvId: string;
+      phoneId: string;
+      pairToken: string;
+      deviceName: string;
+    }
+  | {
+      type: "REMOTE_CMD";
+      tvId: string;
+      phoneId: string;
+      pairToken: string;
+      action: RemoteAction;
+      payload?: Record<string, unknown>;
+    }
+  | {
+      type: "UNPAIR";
+      tvId: string;
+      phoneId: string;
+    };
+
+export type RelayToPhoneMessage =
+  | {
+      type: "PAIR_APPROVED";
+      tvId: string;
+      pairToken: string;
+      tvName: string;
+      state?: Partial<TvState>;
+    }
+  | {
+      type: "PAIR_REJECTED";
+      reason?: string;
+    }
+  | {
+      type: "CONNECTED";
+      tvId: string;
+      tvName?: string;
+      state?: Partial<TvState>;
+    }
+  | {
+      type: "AUTH_FAILED";
+      reason?: string;
+    }
+  | {
+      type: "TV_STATE";
+      state: Partial<TvState>;
+    }
+  | {
+      type: "TV_FEEDBACK";
+      kind: string;
+      message: string;
+    }
+  | {
+      type: "TV_OFFLINE";
+      reason?: string;
+    }
+  | {
+      type: "ERROR";
+      message: string;
+    };

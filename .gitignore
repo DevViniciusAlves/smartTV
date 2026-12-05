@@ -1,0 +1,26 @@
+# .NET / WPF
+**/bin/
+**/obj/
+*.user
+*.suo
+*.cache
+.vs/
+SmartTV.exe
+SmartTV.exe.old
+SmartTV.exe.download
+release/
+
+# Node / Next.js
+**/node_modules/
+**/.next/
+**/dist/
+**/out/
+.env
+.env.local
+.env*.local
+*.log
+npm-debug.log*
+
+# OS
+.DS_Store
+Thumbs.db

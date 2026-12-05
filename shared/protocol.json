@@ -1,0 +1,110 @@
+{
+  "$schema": "SmartTV WebSocket Protocol v1.0",
+  "version": "1.0.0",
+  "streams": [
+    {
+      "id": "youtube",
+      "name": "YouTube",
+      "subtitle": "Modo TV",
+      "url": "https://www.youtube.com/tv",
+      "useTvUserAgent": true,
+      "accentColor": "#FF0000"
+    },
+    {
+      "id": "netflix",
+      "name": "Netflix",
+      "subtitle": "Séries e Filmes",
+      "url": "https://www.netflix.com/browse",
+      "useTvUserAgent": false,
+      "accentColor": "#E50914"
+    },
+    {
+      "id": "prime",
+      "name": "Prime Video",
+      "subtitle": "Amazon Originals",
+      "url": "https://www.primevideo.com",
+      "useTvUserAgent": false,
+      "accentColor": "#00A8E1"
+    },
+    {
+      "id": "disney",
+      "name": "Disney+",
+      "subtitle": "Disney, Pixar, Marvel",
+      "url": "https://www.disneyplus.com",
+      "useTvUserAgent": false,
+      "accentColor": "#113CCF"
+    },
+    {
+      "id": "max",
+      "name": "Max",
+      "subtitle": "HBO e Filmes",
+      "url": "https://play.max.com",
+      "useTvUserAgent": false,
+      "accentColor": "#002BE7"
+    }
+  ],
+  "messages": {
+    "tvToRelay": [
+      "REGISTER_TV { type, tvId, tvName }",
+      "REQUEST_PAIR_CODE { type, tvId }",
+      "PAIR_APPROVED { type, tvId, phoneId, pairToken, tvName, state }",
+      "PAIR_REJECTED { type, tvId, phoneId, reason }",
+      "AUTH_OK { type, tvId, phoneId, state }",
+      "AUTH_FAILED { type, tvId, phoneId, reason }",
+      "TV_STATE { type, tvId, state: { volume, muted, activeStream, currentView, inputLocked, tvName, appVersion } }",
+      "TV_FEEDBACK { type, tvId, kind, message }",
+      "TV_OFFLINE { type, tvId }"
+    ],
+    "phoneToRelay": [
+      "JOIN_WITH_CODE { type, code, phoneId, deviceName }",
+      "AUTH_RECONNECT { type, tvId, phoneId, pairToken, deviceName }",
+      "REMOTE_CMD { type, tvId, phoneId, pairToken, action, payload? }",
+      "UNPAIR { type, tvId, phoneId }"
+    ],
+    "relayToTv": [
+      "REGISTERED { type, tvId }",
+      "PAIR_CODE { type, code, expiresInSeconds }",
+      "PAIR_REQUEST { type, phoneId, deviceName }",
+      "VERIFY_PHONE { type, phoneId, pairToken, deviceName }",
+      "REMOTE_CMD { type, phoneId, pairToken, action, payload? }",
+      "PHONE_DISCONNECTED { type, phoneId }",
+      "ERROR { type, message }"
+    ],
+    "relayToPhone": [
+      "PAIR_APPROVED { type, tvId, pairToken, tvName, state }",
+      "PAIR_REJECTED { type, reason }",
+      "CONNECTED { type, tvId, tvName, state }",
+      "AUTH_FAILED { type, reason }",
+      "TV_STATE { type, state }",
+      "TV_FEEDBACK { type, kind, message }",
+      "TV_OFFLINE { type, reason }",
+      "ERROR { type, message }"
+    ]
+  },
+  "remoteActions": [
+    "UP",
+    "DOWN",
+    "LEFT",
+    "RIGHT",
+    "OK",
+    "BACK",
+    "HOME",
+    "MENU",
+    "PLAY_PAUSE",
+    "REWIND",
+    "FORWARD",
+    "VOL_UP",
+    "VOL_DOWN",
+    "MUTE",
+    "SET_VOLUME",
+    "OPEN_STREAM",
+    "TEXT_INPUT",
+    "KEY_BACKSPACE",
+    "KEY_ENTER",
+    "MOUSE_MOVE",
+    "MOUSE_CLICK",
+    "TOGGLE_INPUT_LOCK",
+    "CHECK_UPDATES",
+    "EXIT_APP"
+  ]
+}

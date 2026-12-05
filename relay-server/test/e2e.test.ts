@@ -1,0 +1,266 @@
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { AddressInfo } from "node:net";
+import WebSocket from "ws";
+import { createRelayServer, RelayServerInstance } from "../src/server";
+
+interface JsonMessage {
+  type: string;
+  [key: string]: unknown;
+}
+
+class TestWsClient {
+  public ws: WebSocket;
+  private queue: JsonMessage[] = [];
+  private waiters: Array<(msg: JsonMessage) => void> = [];
+
+  constructor(url: string) {
+    this.ws = new WebSocket(url);
+    this.ws.on("message", (data) => {
+      const parsed = JSON.parse(data.toString()) as JsonMessage;
+      const waiter = this.waiters.shift();
+      if (waiter) {
+        waiter(parsed);
+      } else {
+        this.queue.push(parsed);
+      }
+    });
+  }
+
+  public async waitOpen(): Promise<void> {
+    if (this.ws.readyState === WebSocket.OPEN) return;
+    await new Promise<void>((resolve, reject) => {
+      this.ws.once("open", () => resolve());
+      this.ws.once("error", (err) => reject(err));
+    });
+  }
+
+  public send(msg: JsonMessage): void {
+    this.ws.send(JSON.stringify(msg));
+  }
+
+  public async nextMessage(timeoutMs = 3000): Promise<JsonMessage> {
+    const queued = this.queue.shift();
+    if (queued) return queued;
+
+    return await new Promise<JsonMessage>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const idx = this.waiters.indexOf(onMsg);
+        if (idx >= 0) this.waiters.splice(idx, 1);
+        reject(new Error(`Timed out waiting for WebSocket message after ${timeoutMs}ms`));
+      }, timeoutMs);
+
+      const onMsg = (msg: JsonMessage) => {
+        clearTimeout(timer);
+        resolve(msg);
+      };
+      this.waiters.push(onMsg);
+    });
+  }
+
+  public async close(): Promise<void> {
+    if (this.ws.readyState === WebSocket.CLOSED) return;
+    await new Promise<void>((resolve) => {
+      this.ws.once("close", () => resolve());
+      this.ws.close();
+    });
+  }
+}
+
+describe("SmartTV Relay Server E2E", () => {
+  let relay: RelayServerInstance;
+  let baseUrl: string;
+  let wsUrl: string;
+
+  before(async () => {
+    relay = createRelayServer(60_000);
+    await new Promise<void>((resolve) => {
+      relay.server.listen(0, "127.0.0.1", () => resolve());
+    });
+    const addr = relay.server.address() as AddressInfo;
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+    wsUrl = `ws://127.0.0.1:${addr.port}`;
+  });
+
+  after(async () => {
+    await relay.close();
+  });
+
+  it("GET /health returns status ok and room count", async () => {
+    const res = await fetch(`${baseUrl}/health`);
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as Record<string, unknown>;
+    assert.equal(body.status, "ok");
+    assert.equal(typeof body.uptime, "number");
+    assert.equal(typeof body.rooms, "number");
+    assert.equal(typeof body.timestamp, "string");
+  });
+
+  it("full flow: pair with 6-digit code, REMOTE_CMD, TV_STATE, disconnect, AUTH_RECONNECT, TV_OFFLINE", async () => {
+    const tvId = "tv-living-room-01";
+    const tvName = "Sala SmartTV";
+    const phoneId = "phone-pixel-01";
+    const deviceName = "Pixel 9";
+    const pairToken = "perm-token-abc123";
+    const initialState = {
+      volume: 45,
+      muted: false,
+      activeStream: "youtube",
+      currentView: "player",
+      inputLocked: false,
+      tvName,
+      appVersion: "1.0.0",
+    };
+
+    // 1. Connect TV and register
+    const tv = new TestWsClient(wsUrl);
+    await tv.waitOpen();
+    tv.send({ type: "REGISTER_TV", tvId, tvName });
+    const regResp = await tv.nextMessage();
+    assert.deepEqual(regResp, { type: "REGISTERED", tvId });
+
+    // 2. Request 6-digit pair code
+    tv.send({ type: "REQUEST_PAIR_CODE", tvId });
+    const codeResp = await tv.nextMessage();
+    assert.equal(codeResp.type, "PAIR_CODE");
+    assert.equal(codeResp.expiresInSeconds, 300);
+    assert.match(String(codeResp.code), /^\d{6}$/);
+    const pairCode = String(codeResp.code);
+
+    // 3. Connect phone and test invalid code first
+    const phone = new TestWsClient(wsUrl);
+    await phone.waitOpen();
+    phone.send({
+      type: "JOIN_WITH_CODE",
+      code: "000000",
+      phoneId,
+      deviceName,
+    });
+    const invalidResp = await phone.nextMessage();
+    assert.equal(invalidResp.type, "ERROR");
+
+    // 4. Phone joins with valid 6-digit code
+    phone.send({
+      type: "JOIN_WITH_CODE",
+      code: pairCode,
+      phoneId,
+      deviceName,
+    });
+    const pairReq = await tv.nextMessage();
+    assert.deepEqual(pairReq, {
+      type: "PAIR_REQUEST",
+      phoneId,
+      deviceName,
+    });
+
+    // 5. TV approves pairing
+    tv.send({
+      type: "PAIR_APPROVED",
+      tvId,
+      phoneId,
+      pairToken,
+      tvName,
+      state: initialState,
+    });
+    const pairApproved = await phone.nextMessage();
+    assert.deepEqual(pairApproved, {
+      type: "PAIR_APPROVED",
+      tvId,
+      pairToken,
+      tvName,
+      state: initialState,
+    });
+
+    // 6. Phone sends REMOTE_CMD -> TV receives it
+    phone.send({
+      type: "REMOTE_CMD",
+      tvId,
+      phoneId,
+      pairToken,
+      action: "OPEN_STREAM",
+      payload: { streamId: "netflix" },
+    });
+    const remoteCmd = await tv.nextMessage();
+    assert.deepEqual(remoteCmd, {
+      type: "REMOTE_CMD",
+      phoneId,
+      pairToken,
+      action: "OPEN_STREAM",
+      payload: { streamId: "netflix" },
+    });
+
+    // 7. TV sends TV_STATE and TV_FEEDBACK -> Phone receives them
+    const updatedState = { ...initialState, activeStream: "netflix", volume: 60 };
+    tv.send({ type: "TV_STATE", tvId, state: updatedState });
+    const stateMsg = await phone.nextMessage();
+    assert.deepEqual(stateMsg, { type: "TV_STATE", state: updatedState });
+
+    tv.send({
+      type: "TV_FEEDBACK",
+      tvId,
+      kind: "info",
+      message: "Abrindo Netflix",
+    });
+    const feedbackMsg = await phone.nextMessage();
+    assert.deepEqual(feedbackMsg, {
+      type: "TV_FEEDBACK",
+      kind: "info",
+      message: "Abrindo Netflix",
+    });
+
+    // 8. Phone disconnects -> TV receives PHONE_DISCONNECTED
+    await phone.close();
+    const phoneDisc = await tv.nextMessage();
+    assert.deepEqual(phoneDisc, { type: "PHONE_DISCONNECTED", phoneId });
+
+    // 9. Phone reconnects permanently with AUTH_RECONNECT
+    const phone2 = new TestWsClient(wsUrl);
+    await phone2.waitOpen();
+    phone2.send({
+      type: "AUTH_RECONNECT",
+      tvId,
+      phoneId,
+      pairToken,
+      deviceName,
+    });
+    const verifyMsg = await tv.nextMessage();
+    assert.deepEqual(verifyMsg, {
+      type: "VERIFY_PHONE",
+      phoneId,
+      pairToken,
+      deviceName,
+    });
+
+    tv.send({
+      type: "AUTH_OK",
+      tvId,
+      phoneId,
+      state: updatedState,
+    });
+    const connectedMsg = await phone2.nextMessage();
+    assert.deepEqual(connectedMsg, {
+      type: "CONNECTED",
+      tvId,
+      tvName,
+      state: updatedState,
+    });
+
+    // 10. TV disconnects -> Phone receives TV_OFFLINE
+    await tv.close();
+    const tvOfflineMsg = await phone2.nextMessage();
+    assert.equal(tvOfflineMsg.type, "TV_OFFLINE");
+
+    // 11. Sending REMOTE_CMD while TV is offline -> Phone receives TV_OFFLINE
+    phone2.send({
+      type: "REMOTE_CMD",
+      tvId,
+      phoneId,
+      pairToken,
+      action: "VOL_UP",
+    });
+    const offlineCmdResp = await phone2.nextMessage();
+    assert.equal(offlineCmdResp.type, "TV_OFFLINE");
+
+    await phone2.close();
+  });
+});

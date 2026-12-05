@@ -1,0 +1,583 @@
+import { WebSocket } from "ws";
+
+const PAIR_CODE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const PAIR_CODE_TTL_SECONDS = 300;
+
+interface Room {
+  tvId: string;
+  tvName: string;
+  tvSocket: WebSocket | null;
+  phones: Map<string, WebSocket>; // authenticated phoneId -> ws
+}
+
+interface PairCodeEntry {
+  tvId: string;
+  expiresAt: number;
+  timer: NodeJS.Timeout;
+}
+
+interface PendingPhone {
+  ws: WebSocket;
+  tvId: string;
+  phoneId: string;
+  deviceName: string;
+}
+
+interface SocketMeta {
+  role: "tv" | "phone";
+  tvId?: string;
+  phoneId?: string;
+}
+
+export class RoomManager {
+  private rooms = new Map<string, Room>();
+  private pairCodes = new Map<string, PairCodeEntry>();
+  private pendingPhones = new Map<string, PendingPhone>(); // key: `${tvId}:${phoneId}`
+  private socketMeta = new WeakMap<WebSocket, SocketMeta>();
+
+  public getRoomCount(): number {
+    return this.rooms.size;
+  }
+
+  public dispose(): void {
+    for (const entry of this.pairCodes.values()) {
+      clearTimeout(entry.timer);
+    }
+    this.pairCodes.clear();
+    this.pendingPhones.clear();
+    this.rooms.clear();
+  }
+
+  public handleMessage(ws: WebSocket, rawData: string): void {
+    let msg: Record<string, unknown>;
+    try {
+      msg = JSON.parse(rawData);
+    } catch {
+      this.send(ws, { type: "ERROR", message: "Invalid JSON payload" });
+      return;
+    }
+
+    if (!msg || typeof msg.type !== "string") {
+      this.send(ws, { type: "ERROR", message: "Missing message type" });
+      return;
+    }
+
+    switch (msg.type) {
+      // TV -> Relay
+      case "REGISTER_TV":
+        this.handleRegisterTv(ws, msg);
+        break;
+      case "REQUEST_PAIR_CODE":
+        this.handleRequestPairCode(ws, msg);
+        break;
+      case "PAIR_APPROVED":
+        this.handlePairApproved(msg);
+        break;
+      case "PAIR_REJECTED":
+        this.handlePairRejected(msg);
+        break;
+      case "AUTH_OK":
+        this.handleAuthOk(msg);
+        break;
+      case "AUTH_FAILED":
+        this.handleAuthFailed(msg);
+        break;
+      case "TV_STATE":
+        this.handleTvState(msg);
+        break;
+      case "TV_FEEDBACK":
+        this.handleTvFeedback(msg);
+        break;
+      case "TV_OFFLINE":
+        this.handleTvOfflineMsg(msg);
+        break;
+
+      // Phone -> Relay
+      case "JOIN_WITH_CODE":
+        this.handleJoinWithCode(ws, msg);
+        break;
+      case "AUTH_RECONNECT":
+        this.handleAuthReconnect(ws, msg);
+        break;
+      case "REMOTE_CMD":
+        this.handleRemoteCmd(ws, msg);
+        break;
+      case "UNPAIR":
+        this.handleUnpair(ws, msg);
+        break;
+
+      default:
+        this.send(ws, {
+          type: "ERROR",
+          message: `Unknown message type: ${msg.type}`,
+        });
+    }
+  }
+
+  public handleDisconnect(ws: WebSocket): void {
+    const meta = this.socketMeta.get(ws);
+    if (!meta) return;
+
+    if (meta.role === "tv" && meta.tvId) {
+      const room = this.rooms.get(meta.tvId);
+      if (room && room.tvSocket === ws) {
+        room.tvSocket = null;
+        // Notify all authenticated phones in the room
+        for (const phoneWs of room.phones.values()) {
+          this.send(phoneWs, {
+            type: "TV_OFFLINE",
+            reason: "TV disconnected",
+          });
+        }
+        // Notify any pending phones waiting on this TV
+        for (const [key, pending] of this.pendingPhones.entries()) {
+          if (pending.tvId === meta.tvId) {
+            this.send(pending.ws, {
+              type: "TV_OFFLINE",
+              reason: "TV disconnected",
+            });
+            this.pendingPhones.delete(key);
+          }
+        }
+        if (room.phones.size === 0) {
+          this.rooms.delete(meta.tvId);
+        }
+      }
+    } else if (meta.role === "phone" && meta.phoneId) {
+      const tvId = meta.tvId;
+      if (tvId) {
+        const pendingKey = `${tvId}:${meta.phoneId}`;
+        const pending = this.pendingPhones.get(pendingKey);
+        if (pending && pending.ws === ws) {
+          this.pendingPhones.delete(pendingKey);
+        }
+
+        const room = this.rooms.get(tvId);
+        if (room) {
+          const existingPhoneWs = room.phones.get(meta.phoneId);
+          if (existingPhoneWs === ws) {
+            room.phones.delete(meta.phoneId);
+            if (room.tvSocket) {
+              this.send(room.tvSocket, {
+                type: "PHONE_DISCONNECTED",
+                phoneId: meta.phoneId,
+              });
+            }
+          }
+          if (!room.tvSocket && room.phones.size === 0) {
+            this.rooms.delete(tvId);
+          }
+        }
+      }
+    }
+  }
+
+  // ---- TV -> Relay handlers ----
+
+  private handleRegisterTv(ws: WebSocket, msg: Record<string, unknown>): void {
+    const tvId = typeof msg.tvId === "string" ? msg.tvId.trim() : "";
+    const tvName =
+      typeof msg.tvName === "string" && msg.tvName.trim()
+        ? msg.tvName.trim()
+        : "SmartTV";
+
+    if (!tvId) {
+      this.send(ws, { type: "ERROR", message: "REGISTER_TV requires tvId" });
+      return;
+    }
+
+    let room = this.rooms.get(tvId);
+    if (room) {
+      if (room.tvSocket && room.tvSocket !== ws) {
+        const oldSocket = room.tvSocket;
+        // Detach meta before closing so old socket's close event doesn't mark TV offline
+        this.socketMeta.delete(oldSocket);
+        if (oldSocket.readyState === WebSocket.OPEN) {
+          oldSocket.close(1000, "Replaced by new TV connection");
+        }
+      }
+      room.tvSocket = ws;
+      room.tvName = tvName;
+    } else {
+      room = {
+        tvId,
+        tvName,
+        tvSocket: ws,
+        phones: new Map(),
+      };
+      this.rooms.set(tvId, room);
+    }
+
+    this.socketMeta.set(ws, { role: "tv", tvId });
+    this.send(ws, { type: "REGISTERED", tvId });
+  }
+
+  private handleRequestPairCode(
+    ws: WebSocket,
+    msg: Record<string, unknown>
+  ): void {
+    const tvId = typeof msg.tvId === "string" ? msg.tvId.trim() : "";
+    if (!tvId) {
+      this.send(ws, {
+        type: "ERROR",
+        message: "REQUEST_PAIR_CODE requires tvId",
+      });
+      return;
+    }
+
+    const room = this.rooms.get(tvId);
+    if (!room || !room.tvSocket) {
+      this.send(ws, { type: "ERROR", message: "TV is not registered" });
+      return;
+    }
+
+    // Remove any existing pair code for this tvId
+    for (const [existingCode, entry] of this.pairCodes.entries()) {
+      if (entry.tvId === tvId) {
+        clearTimeout(entry.timer);
+        this.pairCodes.delete(existingCode);
+      }
+    }
+
+    const code = this.generateUniquePairCode();
+    const timer = setTimeout(() => {
+      this.pairCodes.delete(code);
+    }, PAIR_CODE_TTL_MS);
+    timer.unref();
+
+    this.pairCodes.set(code, {
+      tvId,
+      expiresAt: Date.now() + PAIR_CODE_TTL_MS,
+      timer,
+    });
+
+    this.send(ws, {
+      type: "PAIR_CODE",
+      code,
+      expiresInSeconds: PAIR_CODE_TTL_SECONDS,
+    });
+  }
+
+  private handlePairApproved(msg: Record<string, unknown>): void {
+    const tvId = typeof msg.tvId === "string" ? msg.tvId : "";
+    const phoneId = typeof msg.phoneId === "string" ? msg.phoneId : "";
+    const pairToken = typeof msg.pairToken === "string" ? msg.pairToken : "";
+    const state = msg.state;
+
+    if (!tvId || !phoneId) return;
+
+    const room = this.rooms.get(tvId);
+    const pendingKey = `${tvId}:${phoneId}`;
+    const pending = this.pendingPhones.get(pendingKey);
+    if (!room || !pending) return;
+
+    this.pendingPhones.delete(pendingKey);
+    room.phones.set(phoneId, pending.ws);
+    this.socketMeta.set(pending.ws, { role: "phone", tvId, phoneId });
+
+    const tvName =
+      typeof msg.tvName === "string" && msg.tvName ? msg.tvName : room.tvName;
+
+    this.send(pending.ws, {
+      type: "PAIR_APPROVED",
+      tvId,
+      pairToken,
+      tvName,
+      state,
+    });
+  }
+
+  private handlePairRejected(msg: Record<string, unknown>): void {
+    const tvId = typeof msg.tvId === "string" ? msg.tvId : "";
+    const phoneId = typeof msg.phoneId === "string" ? msg.phoneId : "";
+    const reason =
+      typeof msg.reason === "string" ? msg.reason : "Pairing rejected by TV";
+
+    if (!tvId || !phoneId) return;
+
+    const pendingKey = `${tvId}:${phoneId}`;
+    const pending = this.pendingPhones.get(pendingKey);
+    if (!pending) return;
+
+    this.pendingPhones.delete(pendingKey);
+    this.send(pending.ws, {
+      type: "PAIR_REJECTED",
+      reason,
+    });
+  }
+
+  private handleAuthOk(msg: Record<string, unknown>): void {
+    const tvId = typeof msg.tvId === "string" ? msg.tvId : "";
+    const phoneId = typeof msg.phoneId === "string" ? msg.phoneId : "";
+    const state = msg.state;
+
+    if (!tvId || !phoneId) return;
+
+    const room = this.rooms.get(tvId);
+    const pendingKey = `${tvId}:${phoneId}`;
+    const pending = this.pendingPhones.get(pendingKey);
+    if (!room || !pending) return;
+
+    this.pendingPhones.delete(pendingKey);
+    room.phones.set(phoneId, pending.ws);
+    this.socketMeta.set(pending.ws, { role: "phone", tvId, phoneId });
+
+    this.send(pending.ws, {
+      type: "CONNECTED",
+      tvId,
+      tvName: room.tvName,
+      state,
+    });
+  }
+
+  private handleAuthFailed(msg: Record<string, unknown>): void {
+    const tvId = typeof msg.tvId === "string" ? msg.tvId : "";
+    const phoneId = typeof msg.phoneId === "string" ? msg.phoneId : "";
+    const reason =
+      typeof msg.reason === "string" ? msg.reason : "Authentication failed";
+
+    if (!tvId || !phoneId) return;
+
+    const pendingKey = `${tvId}:${phoneId}`;
+    const pending = this.pendingPhones.get(pendingKey);
+    if (!pending) return;
+
+    this.pendingPhones.delete(pendingKey);
+    this.send(pending.ws, {
+      type: "AUTH_FAILED",
+      reason,
+    });
+  }
+
+  private handleTvState(msg: Record<string, unknown>): void {
+    const tvId = typeof msg.tvId === "string" ? msg.tvId : "";
+    if (!tvId) return;
+
+    const room = this.rooms.get(tvId);
+    if (!room) return;
+
+    this.broadcastToPhones(room, {
+      type: "TV_STATE",
+      state: msg.state,
+    });
+  }
+
+  private handleTvFeedback(msg: Record<string, unknown>): void {
+    const tvId = typeof msg.tvId === "string" ? msg.tvId : "";
+    if (!tvId) return;
+
+    const room = this.rooms.get(tvId);
+    if (!room) return;
+
+    this.broadcastToPhones(room, {
+      type: "TV_FEEDBACK",
+      kind: msg.kind,
+      message: msg.message,
+    });
+  }
+
+  private handleTvOfflineMsg(msg: Record<string, unknown>): void {
+    const tvId = typeof msg.tvId === "string" ? msg.tvId : "";
+    if (!tvId) return;
+
+    const room = this.rooms.get(tvId);
+    if (!room) return;
+
+    this.broadcastToPhones(room, {
+      type: "TV_OFFLINE",
+      reason: "TV is going offline",
+    });
+  }
+
+  // ---- Phone -> Relay handlers ----
+
+  private handleJoinWithCode(
+    ws: WebSocket,
+    msg: Record<string, unknown>
+  ): void {
+    const code = typeof msg.code === "string" ? msg.code.trim() : "";
+    const phoneId = typeof msg.phoneId === "string" ? msg.phoneId.trim() : "";
+    const deviceName =
+      typeof msg.deviceName === "string" && msg.deviceName.trim()
+        ? msg.deviceName.trim()
+        : "Remote Phone";
+
+    if (!code || !phoneId) {
+      this.send(ws, {
+        type: "ERROR",
+        message: "JOIN_WITH_CODE requires code and phoneId",
+      });
+      return;
+    }
+
+    const entry = this.pairCodes.get(code);
+    if (!entry || Date.now() > entry.expiresAt) {
+      if (entry) {
+        clearTimeout(entry.timer);
+        this.pairCodes.delete(code);
+      }
+      this.send(ws, {
+        type: "ERROR",
+        message: "Invalid or expired pair code",
+      });
+      return;
+    }
+
+    const room = this.rooms.get(entry.tvId);
+    if (!room || !room.tvSocket || room.tvSocket.readyState !== WebSocket.OPEN) {
+      this.send(ws, {
+        type: "ERROR",
+        message: "TV is offline",
+      });
+      return;
+    }
+
+    const pendingKey = `${entry.tvId}:${phoneId}`;
+    this.pendingPhones.set(pendingKey, {
+      ws,
+      tvId: entry.tvId,
+      phoneId,
+      deviceName,
+    });
+    this.socketMeta.set(ws, { role: "phone", tvId: entry.tvId, phoneId });
+
+    this.send(room.tvSocket, {
+      type: "PAIR_REQUEST",
+      phoneId,
+      deviceName,
+    });
+  }
+
+  private handleAuthReconnect(
+    ws: WebSocket,
+    msg: Record<string, unknown>
+  ): void {
+    const tvId = typeof msg.tvId === "string" ? msg.tvId.trim() : "";
+    const phoneId = typeof msg.phoneId === "string" ? msg.phoneId.trim() : "";
+    const pairToken =
+      typeof msg.pairToken === "string" ? msg.pairToken.trim() : "";
+    const deviceName =
+      typeof msg.deviceName === "string" && msg.deviceName.trim()
+        ? msg.deviceName.trim()
+        : "Remote Phone";
+
+    if (!tvId || !phoneId || !pairToken) {
+      this.send(ws, {
+        type: "ERROR",
+        message: "AUTH_RECONNECT requires tvId, phoneId, and pairToken",
+      });
+      return;
+    }
+
+    const room = this.rooms.get(tvId);
+    if (!room || !room.tvSocket || room.tvSocket.readyState !== WebSocket.OPEN) {
+      this.send(ws, {
+        type: "TV_OFFLINE",
+        reason: "TV is offline",
+      });
+      return;
+    }
+
+    const pendingKey = `${tvId}:${phoneId}`;
+    this.pendingPhones.set(pendingKey, {
+      ws,
+      tvId,
+      phoneId,
+      deviceName,
+    });
+    this.socketMeta.set(ws, { role: "phone", tvId, phoneId });
+
+    this.send(room.tvSocket, {
+      type: "VERIFY_PHONE",
+      phoneId,
+      pairToken,
+      deviceName,
+    });
+  }
+
+  private handleRemoteCmd(ws: WebSocket, msg: Record<string, unknown>): void {
+    const tvId = typeof msg.tvId === "string" ? msg.tvId.trim() : "";
+    const phoneId = typeof msg.phoneId === "string" ? msg.phoneId.trim() : "";
+    const pairToken =
+      typeof msg.pairToken === "string" ? msg.pairToken : "";
+    const action = typeof msg.action === "string" ? msg.action : "";
+
+    if (!tvId || !phoneId || !action) {
+      this.send(ws, {
+        type: "ERROR",
+        message: "REMOTE_CMD requires tvId, phoneId, and action",
+      });
+      return;
+    }
+
+    const room = this.rooms.get(tvId);
+    if (!room || !room.tvSocket || room.tvSocket.readyState !== WebSocket.OPEN) {
+      this.send(ws, {
+        type: "TV_OFFLINE",
+        reason: "TV is offline",
+      });
+      return;
+    }
+
+    const forwardMsg: Record<string, unknown> = {
+      type: "REMOTE_CMD",
+      phoneId,
+      pairToken,
+      action,
+    };
+    if (msg.payload !== undefined) {
+      forwardMsg.payload = msg.payload;
+    }
+
+    this.send(room.tvSocket, forwardMsg);
+  }
+
+  private handleUnpair(ws: WebSocket, msg: Record<string, unknown>): void {
+    const tvId = typeof msg.tvId === "string" ? msg.tvId.trim() : "";
+    const phoneId = typeof msg.phoneId === "string" ? msg.phoneId.trim() : "";
+    if (!tvId || !phoneId) return;
+
+    const room = this.rooms.get(tvId);
+    if (!room) return;
+
+    if (room.phones.get(phoneId) === ws) {
+      room.phones.delete(phoneId);
+    }
+    this.pendingPhones.delete(`${tvId}:${phoneId}`);
+
+    if (room.tvSocket && room.tvSocket.readyState === WebSocket.OPEN) {
+      this.send(room.tvSocket, {
+        type: "PHONE_DISCONNECTED",
+        phoneId,
+      });
+    }
+  }
+
+  // ---- Helpers ----
+
+  private generateUniquePairCode(): string {
+    for (let i = 0; i < 100; i++) {
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      if (!this.pairCodes.has(code)) {
+        return code;
+      }
+    }
+    // Fallback if somehow saturated
+    return String(Math.floor(100000 + Math.random() * 900000));
+  }
+
+  private broadcastToPhones(
+    room: Room,
+    payload: Record<string, unknown>
+  ): void {
+    for (const phoneWs of room.phones.values()) {
+      this.send(phoneWs, payload);
+    }
+  }
+
+  private send(ws: WebSocket, payload: Record<string, unknown>): void {
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(payload));
+    }
+  }
+}

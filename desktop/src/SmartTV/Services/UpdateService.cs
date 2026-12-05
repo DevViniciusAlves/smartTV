@@ -1,0 +1,278 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace SmartTV.Services;
+
+/// <summary>
+/// Metadata describing the latest published release from GitHub Releases (latest.json).
+/// </summary>
+public sealed class UpdateInfo
+{
+    [JsonPropertyName("version")]
+    public string Version { get; set; } = string.Empty;
+
+    [JsonPropertyName("downloadUrl")]
+    public string DownloadUrl { get; set; } = string.Empty;
+
+    [JsonPropertyName("sha256")]
+    public string Sha256 { get; set; } = string.Empty;
+
+    [JsonPropertyName("releaseNotes")]
+    public string ReleaseNotes { get; set; } = string.Empty;
+
+    [JsonPropertyName("publishedAt")]
+    public string PublishedAt { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Progress report emitted while downloading and verifying an application update.
+/// </summary>
+public sealed record UpdateProgress(
+    long BytesReceived,
+    long? TotalBytes,
+    double Percentage,
+    string StatusMessage);
+
+/// <summary>
+/// Checks for updates via GitHub Releases direct download (latest.json, zero API rate limit),
+/// verifies SHA-256 integrity, performs safe in-place binary replacement, and cleans up old binaries.
+/// </summary>
+public sealed class UpdateService : IDisposable
+{
+    public const string DefaultLatestJsonUrl =
+        "https://github.com/DevViniciusAlves/smartTV/releases/latest/download/latest.json";
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true
+    };
+
+    private readonly HttpClient _httpClient;
+    private readonly string _manifestUrl;
+
+    public UpdateService(string? manifestUrl = null)
+    {
+        _manifestUrl = string.IsNullOrWhiteSpace(manifestUrl) ? DefaultLatestJsonUrl : manifestUrl;
+        _httpClient = new HttpClient
+        {
+            Timeout = TimeSpan.FromMinutes(10)
+        };
+        _httpClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("SmartTV", CurrentVersionString));
+        _httpClient.DefaultRequestHeaders.CacheControl = new CacheControlHeaderValue { NoCache = true };
+    }
+
+    public static Version CurrentVersion =>
+        Assembly.GetExecutingAssembly().GetName().Version ?? new Version(1, 0, 0, 0);
+
+    public static string CurrentVersionString
+    {
+        get
+        {
+            var v = CurrentVersion;
+            return $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}";
+        }
+    }
+
+    /// <summary>
+    /// Checks latest.json and returns UpdateInfo if a newer version is available; otherwise null.
+    /// </summary>
+    public async Task<UpdateInfo?> CheckForUpdatesAsync(CancellationToken ct = default)
+    {
+        var cacheBuster = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var url = _manifestUrl.Contains('?')
+            ? $"{_manifestUrl}&t={cacheBuster}"
+            : $"{_manifestUrl}?t={cacheBuster}";
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true, NoStore = true };
+
+        using var response = await _httpClient.SendAsync(request, ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            return null;
+
+        var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        var info = JsonSerializer.Deserialize<UpdateInfo>(json, JsonOptions);
+        if (info is null || string.IsNullOrWhiteSpace(info.Version) || string.IsNullOrWhiteSpace(info.DownloadUrl))
+            return null;
+
+        var normalizedRemote = info.Version.Trim().TrimStart('v', 'V');
+        if (!Version.TryParse(normalizedRemote, out var remoteVersion))
+            return null;
+
+        var local = CurrentVersion;
+        var localNormalized = new Version(local.Major, local.Minor, Math.Max(0, local.Build));
+        var remoteNormalized = new Version(remoteVersion.Major, remoteVersion.Minor, Math.Max(0, remoteVersion.Build));
+
+        return remoteNormalized > localNormalized ? info : null;
+    }
+
+    /// <summary>
+    /// Downloads the update to SmartTV.exe.download, validates SHA-256, swaps binaries
+    /// (SmartTV.exe -> SmartTV.exe.old, SmartTV.exe.download -> SmartTV.exe),
+    /// launches the updated executable with --updated --wait-pid={PID}, and returns true.
+    /// </summary>
+    public async Task<bool> DownloadAndApplyUpdateAsync(
+        UpdateInfo update,
+        IProgress<UpdateProgress>? progress = null,
+        CancellationToken ct = default)
+    {
+        if (update is null)
+            throw new ArgumentNullException(nameof(update));
+
+        var currentExePath = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(currentExePath) || !File.Exists(currentExePath))
+            throw new InvalidOperationException("Não foi possível localizar o executável atual.");
+
+        var downloadPath = currentExePath + ".download";
+        var oldPath = currentExePath + ".old";
+
+        progress?.Report(new UpdateProgress(0, null, 0, "Baixando atualização..."));
+
+        try
+        {
+            using (var response = await _httpClient.GetAsync(update.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct)
+                       .ConfigureAwait(false))
+            {
+                response.EnsureSuccessStatusCode();
+
+                var totalBytes = response.Content.Headers.ContentLength;
+                await using var contentStream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+                await using var fileStream = new FileStream(downloadPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true);
+
+                var buffer = new byte[81920];
+                long totalRead = 0;
+                int bytesRead;
+
+                while ((bytesRead = await contentStream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                {
+                    await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead), ct).ConfigureAwait(false);
+                    totalRead += bytesRead;
+
+                    var pct = totalBytes is > 0 ? Math.Min(100.0, (double)totalRead / totalBytes.Value * 100.0) : 0.0;
+                    progress?.Report(new UpdateProgress(totalRead, totalBytes, pct, "Baixando atualização..."));
+                }
+            }
+
+            // Validate SHA-256 if provided in manifest
+            if (!string.IsNullOrWhiteSpace(update.Sha256))
+            {
+                progress?.Report(new UpdateProgress(0, null, 100, "Verificando integridade (SHA-256)..."));
+                var actualHash = await ComputeFileSha256Async(downloadPath, ct).ConfigureAwait(false);
+                var expectedHash = update.Sha256.Trim().ToLowerInvariant();
+
+                if (!string.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase))
+                {
+                    TryDeleteFile(downloadPath);
+                    throw new InvalidOperationException("Falha na verificação de integridade SHA-256 da atualização.");
+                }
+            }
+
+            progress?.Report(new UpdateProgress(0, null, 100, "Aplicando atualização..."));
+
+            TryDeleteFile(oldPath);
+            File.Move(currentExePath, oldPath);
+
+            try
+            {
+                File.Move(downloadPath, currentExePath);
+            }
+            catch
+            {
+                // Roll back if moving the new binary fails
+                if (File.Exists(oldPath) && !File.Exists(currentExePath))
+                    File.Move(oldPath, currentExePath);
+                throw;
+            }
+
+            var currentPid = Environment.ProcessId;
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = currentExePath,
+                Arguments = $"--updated --wait-pid={currentPid}",
+                UseShellExecute = true
+            });
+
+            return true;
+        }
+        catch
+        {
+            TryDeleteFile(downloadPath);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Runs at application startup to wait for the previous instance (if --wait-pid is passed)
+    /// and remove SmartTV.exe.old and any leftover SmartTV.exe.download files.
+    /// </summary>
+    public static void CleanupOldBinaryIfPresent(string[] args)
+    {
+        try
+        {
+            if (args is not null)
+            {
+                foreach (var arg in args)
+                {
+                    if (arg.StartsWith("--wait-pid=", StringComparison.OrdinalIgnoreCase) &&
+                        int.TryParse(arg["--wait-pid=".Length..], out var oldPid))
+                    {
+                        try
+                        {
+                            using var oldProcess = Process.GetProcessById(oldPid);
+                            oldProcess.WaitForExit(5000);
+                        }
+                        catch
+                        {
+                            // Process already exited
+                        }
+                    }
+                }
+            }
+
+            var currentExePath = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(currentExePath))
+                return;
+
+            TryDeleteFile(currentExePath + ".old");
+            TryDeleteFile(currentExePath + ".download");
+        }
+        catch
+        {
+            // Never block startup on cleanup errors
+        }
+    }
+
+    private static async Task<string> ComputeFileSha256Async(string filePath, CancellationToken ct)
+    {
+        await using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, true);
+        var hash = await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false);
+        return Convert.ToHexString(hash).ToLowerInvariant();
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch
+        {
+            // Ignore cleanup failures
+        }
+    }
+
+    public void Dispose()
+    {
+        _httpClient.Dispose();
+    }
+}

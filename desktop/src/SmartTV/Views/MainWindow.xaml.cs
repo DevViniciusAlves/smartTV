@@ -1,0 +1,643 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+using SmartTV.Core.Models;
+using SmartTV.Core.Storage;
+using SmartTV.Services;
+
+namespace SmartTV.Views;
+
+public partial class MainWindow : Window
+{
+    private readonly LocalStorageService _storage;
+    private readonly VolumeService _volumeService;
+    private readonly InputLockService _inputLockService;
+    private readonly PairingService _pairingService;
+    private readonly UpdateService _updateService;
+    private readonly RemoteRelayClient _relayClient;
+    private readonly bool _wasJustUpdated;
+
+    private readonly HudOverlayWindow _hud;
+    private readonly DispatcherTimer _clockTimer;
+    private readonly List<Button> _streamButtons = new();
+
+    private StreamProfile? _activeStream;
+    private string _currentView = "home";
+    private UpdateInfo? _pendingUpdate;
+    private bool _isShuttingDown;
+
+    public MainWindow(
+        LocalStorageService storage,
+        VolumeService volumeService,
+        InputLockService inputLockService,
+        PairingService pairingService,
+        UpdateService updateService,
+        bool wasJustUpdated)
+    {
+        InitializeComponent();
+
+        _storage = storage;
+        _volumeService = volumeService;
+        _inputLockService = inputLockService;
+        _pairingService = pairingService;
+        _updateService = updateService;
+        _wasJustUpdated = wasJustUpdated;
+
+        _relayClient = new RemoteRelayClient(_storage, BuildStateSnapshot);
+        _hud = new HudOverlayWindow();
+
+        _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _clockTimer.Tick += (_, _) => ClockText.Text = DateTime.Now.ToString("HH:mm");
+
+        Loaded += MainWindow_Loaded;
+        Closing += MainWindow_Closing;
+        LocationChanged += (_, _) => _hud.SyncBounds(this);
+        SizeChanged += (_, _) => _hud.SyncBounds(this);
+
+        BuildStreamingCards();
+        WireServiceEvents();
+    }
+
+    private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
+    {
+        ClockText.Text = DateTime.Now.ToString("HH:mm");
+        _clockTimer.Start();
+
+        HeroVersionText.Text = $"v{UpdateService.CurrentVersionString}";
+        CurrentVersionLabel.Text = $"Versão atual: v{UpdateService.CurrentVersionString}";
+
+        var hwnd = new WindowInteropHelper(this).Handle;
+        _inputLockService.SetTargetWindow(hwnd);
+
+        _hud.Owner = this;
+        _hud.SyncBounds(this);
+        _hud.Show();
+
+        SplashStatusText.Text = "Iniciando SmartTV...";
+        await Task.Delay(350);
+
+        SplashStatusText.Text = "Conectando ao servidor...";
+        await _relayClient.StartAsync();
+
+        try
+        {
+            await WebViewHost.InitializeAsync();
+        }
+        catch
+        {
+            _hud.ShowToast("WebView2 não encontrado. Instale o Microsoft Edge WebView2 Runtime.", "warning");
+        }
+
+        await Task.Delay(350);
+        SplashOverlay.Visibility = Visibility.Collapsed;
+
+        if (_streamButtons.Count > 0)
+        {
+            _streamButtons[0].Focus();
+        }
+
+        if (_wasJustUpdated)
+        {
+            _hud.ShowToast($"Atualizado para v{UpdateService.CurrentVersionString}!", "success");
+        }
+    }
+
+    private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        _clockTimer.Stop();
+        _inputLockService.Unlock("Encerrando aplicativo");
+        try { _hud.Close(); } catch { }
+        try { WebViewHost.Dispose(); } catch { }
+        try { _relayClient.Dispose(); } catch { }
+    }
+
+    private void BuildStreamingCards()
+    {
+        StreamsGrid.Children.Clear();
+        _streamButtons.Clear();
+
+        foreach (var profile in StreamProfile.All)
+        {
+            var accentColor = (Color)ColorConverter.ConvertFromString(profile.AccentColor);
+            var accentBrush = new SolidColorBrush(accentColor);
+
+            var badge = new Border
+            {
+                Width = 56,
+                Height = 56,
+                CornerRadius = new CornerRadius(14),
+                Background = accentBrush,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, 0, 0, 22),
+                Child = new TextBlock
+                {
+                    Text = profile.Name.Substring(0, 1).ToUpperInvariant(),
+                    FontSize = 26,
+                    FontWeight = FontWeights.Black,
+                    Foreground = Brushes.White,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+
+            var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom };
+            stack.Children.Add(badge);
+            stack.Children.Add(new TextBlock
+            {
+                Text = profile.Name,
+                FontSize = 24,
+                FontWeight = FontWeights.Bold,
+                Foreground = Brushes.White
+            });
+            stack.Children.Add(new TextBlock
+            {
+                Text = profile.Subtitle,
+                FontSize = 14,
+                Foreground = (Brush)FindResource("TextSecondaryBrush"),
+                Margin = new Thickness(0, 4, 0, 0)
+            });
+
+            var btn = new Button
+            {
+                Style = (Style)FindResource("StreamCardButtonStyle"),
+                Margin = new Thickness(8, 0, 8, 0),
+                Content = stack,
+                Tag = profile
+            };
+
+            btn.Click += async (_, _) => await OpenStreamAsync(profile);
+            StreamsGrid.Children.Add(btn);
+            _streamButtons.Add(btn);
+        }
+    }
+
+    private void WireServiceEvents()
+    {
+        _relayClient.StatusChanged += status => Dispatcher.Invoke(() => UpdateConnectionPill(status));
+
+        _relayClient.PairCodeReceived += (code, _) => Dispatcher.Invoke(() =>
+        {
+            string formatted = code.Length == 6
+                ? $"{code[0]} {code[1]} {code[2]}   {code[3]} {code[4]} {code[5]}"
+                : code;
+            PairCodeText.Text = formatted;
+
+            string url = _pairingService.BuildPairingUrl(_storage.Settings.RemoteWebBaseUrl, code);
+            PairUrlText.Text = url;
+            try
+            {
+                QrCodeImage.Source = _pairingService.GenerateQrCodeBitmap(_storage.Settings.RemoteWebBaseUrl, code);
+            }
+            catch
+            {
+                // Ignore QR rendering failure
+            }
+        });
+
+        _relayClient.PairedDevicesChanged += devices => Dispatcher.Invoke(() =>
+        {
+            PairedDevicesList.ItemsSource = devices;
+            if (devices.Count > 0 && _storage.Settings.AutoLockInputOnRemote && !_inputLockService.IsLocked)
+            {
+                _inputLockService.Lock("Modo Controle Ativo — Mouse e teclado desativados");
+            }
+        });
+
+        _relayClient.FeedbackRaised += (kind, msg) => Dispatcher.Invoke(() =>
+        {
+            _hud.ShowToast(msg, kind);
+        });
+
+        _relayClient.CommandReceived += (_, args) => Dispatcher.InvokeAsync(() => HandleRemoteCommandAsync(args));
+
+        _volumeService.VolumeChanged += (vol, muted) => Dispatcher.Invoke(() =>
+        {
+            _hud.ShowVolume(vol, muted);
+            _ = _relayClient.SendStateAsync(BuildStateSnapshot());
+        });
+
+        _inputLockService.LockStateChanged += (locked, reason) => Dispatcher.Invoke(() =>
+        {
+            LockIndicatorText.Text = locked ? "Modo Controle Ativo (Mouse/Teclado bloqueados)" : "";
+            _hud.ShowToast(locked ? "Modo Controle Ativo — Mouse e teclado desativados" : reason, locked ? "info" : "success");
+            _ = WebViewHost.SetCursorHiddenAsync(locked);
+            _ = _relayClient.SendStateAsync(BuildStateSnapshot());
+        });
+
+        WebViewHost.NavigationCompleted += _ => Dispatcher.Invoke(() =>
+        {
+            _hud.HideTransition();
+        });
+    }
+
+    private TvStateSnapshot BuildStateSnapshot()
+    {
+        return new TvStateSnapshot
+        {
+            Volume = _volumeService.Volume,
+            Muted = _volumeService.IsMuted,
+            ActiveStream = _activeStream?.Id,
+            CurrentView = _currentView,
+            InputLocked = _inputLockService.IsLocked,
+            TvName = _storage.Settings.TvName,
+            AppVersion = UpdateService.CurrentVersionString
+        };
+    }
+
+    private void UpdateConnectionPill(ConnectionStatus status)
+    {
+        Color color;
+        string text;
+        switch (status)
+        {
+            case ConnectionStatus.Connected:
+                color = Color.FromRgb(34, 197, 94);
+                text = "CONECTADO";
+                break;
+            case ConnectionStatus.Connecting:
+            case ConnectionStatus.Reconnecting:
+            case ConnectionStatus.WakingServer:
+                color = Color.FromRgb(245, 158, 11);
+                text = status == ConnectionStatus.WakingServer ? "ACORDANDO SERVIDOR" : "CONECTANDO";
+                break;
+            default:
+                color = Color.FromRgb(239, 68, 68);
+                text = "NÃO CONECTADO";
+                break;
+        }
+
+        var brush = new SolidColorBrush(color);
+        StatusDot.Fill = brush;
+        StatusLabel.Foreground = brush;
+        StatusLabel.Text = text;
+        StatusPill.BorderBrush = brush;
+        ModalConnectionStatusText.Text = $"Status: {text}";
+    }
+
+    private async Task OpenStreamAsync(StreamProfile profile)
+    {
+        CloseAllModals();
+        string transitionTitle = _activeStream == null
+            ? $"Abrindo {profile.Name}..."
+            : $"Mudando para {profile.Name}...";
+
+        _hud.ShowTransition(transitionTitle, profile.Subtitle);
+
+        _activeStream = profile;
+        _currentView = "stream";
+        HomeShellView.Visibility = Visibility.Collapsed;
+        StreamingView.Visibility = Visibility.Visible;
+
+        await WebViewHost.OpenStreamAsync(profile);
+        _ = _relayClient.SendStateAsync(BuildStateSnapshot());
+
+        // Ensure transition overlay hides even if page takes a moment
+        await Task.Delay(1400);
+        _hud.HideTransition();
+    }
+
+    private async Task ReturnToHomeAsync()
+    {
+        if (_currentView == "home")
+        {
+            CloseAllModals();
+            return;
+        }
+
+        _hud.ShowTransition("Voltando para o Início...", "SmartTV");
+        WebViewHost.NavigateBlank();
+
+        _activeStream = null;
+        _currentView = "home";
+        StreamingView.Visibility = Visibility.Collapsed;
+        HomeShellView.Visibility = Visibility.Visible;
+
+        _ = _relayClient.SendStateAsync(BuildStateSnapshot());
+
+        await Task.Delay(350);
+        _hud.HideTransition();
+
+        if (_streamButtons.Count > 0)
+        {
+            _streamButtons[0].Focus();
+        }
+    }
+
+    private async Task HandleRemoteCommandAsync(RemoteCommandEventArgs args)
+    {
+        string action = args.Action.ToUpperInvariant();
+
+        switch (action)
+        {
+            case "VOL_UP":
+                _volumeService.VolumeUp(_storage.Settings.VolumeStep);
+                return;
+            case "VOL_DOWN":
+                _volumeService.VolumeDown(_storage.Settings.VolumeStep);
+                return;
+            case "MUTE":
+                _volumeService.ToggleMute();
+                return;
+            case "SET_VOLUME":
+                if (args.GetPayloadInt("volume") is int vol)
+                {
+                    _volumeService.SetVolume(vol);
+                }
+                return;
+            case "TOGGLE_INPUT_LOCK":
+                _inputLockService.Toggle();
+                return;
+            case "HOME":
+                await ReturnToHomeAsync();
+                return;
+            case "OPEN_STREAM":
+                var streamId = args.GetPayloadString("streamId") ?? args.GetPayloadString("id");
+                var profile = StreamProfile.GetById(streamId);
+                if (profile != null)
+                {
+                    await OpenStreamAsync(profile);
+                }
+                return;
+            case "MENU":
+                if (_currentView == "stream")
+                {
+                    _hud.ToggleQuickMenu(_activeStream?.Name);
+                }
+                else
+                {
+                    OpenConnectionModal();
+                }
+                return;
+            case "CHECK_UPDATES":
+                OpenUpdatesModal();
+                await RunCheckUpdatesAsync();
+                return;
+            case "EXIT_APP":
+                await ShutdownGracefullyAsync();
+                return;
+        }
+
+        if (_currentView == "stream")
+        {
+            string? text = args.GetPayloadString("text");
+            await WebViewHost.SendNavigationActionAsync(action, text);
+        }
+        else
+        {
+            HandleHomeDPad(action);
+        }
+    }
+
+    private void HandleHomeDPad(string action)
+    {
+        if (action == "BACK")
+        {
+            CloseAllModals();
+            return;
+        }
+
+        if (action == "OK" || action == "KEY_ENTER")
+        {
+            if (Keyboard.FocusedElement is Button focusedBtn)
+            {
+                focusedBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            return;
+        }
+
+        FocusNavigationDirection? dir = action switch
+        {
+            "UP" => FocusNavigationDirection.Up,
+            "DOWN" => FocusNavigationDirection.Down,
+            "LEFT" => FocusNavigationDirection.Left,
+            "RIGHT" => FocusNavigationDirection.Right,
+            _ => null
+        };
+
+        if (dir.HasValue)
+        {
+            if (Keyboard.FocusedElement is UIElement el)
+            {
+                el.MoveFocus(new TraversalRequest(dir.Value));
+            }
+            else if (_streamButtons.Count > 0)
+            {
+                _streamButtons[0].Focus();
+            }
+        }
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (_currentView == "home")
+        {
+            if (e.Key == Key.Escape)
+            {
+                if (IsAnyModalOpen())
+                {
+                    CloseAllModals();
+                    e.Handled = true;
+                }
+            }
+        }
+        else if (_currentView == "stream")
+        {
+            if (e.Key == Key.Home)
+            {
+                _ = ReturnToHomeAsync();
+                e.Handled = true;
+            }
+        }
+    }
+
+    private bool IsAnyModalOpen() =>
+        ConnectionModal.Visibility == Visibility.Visible ||
+        UpdatesModal.Visibility == Visibility.Visible ||
+        SettingsModal.Visibility == Visibility.Visible ||
+        ExitModal.Visibility == Visibility.Visible;
+
+    private void CloseAllModals()
+    {
+        ConnectionModal.Visibility = Visibility.Collapsed;
+        UpdatesModal.Visibility = Visibility.Collapsed;
+        SettingsModal.Visibility = Visibility.Collapsed;
+        ExitModal.Visibility = Visibility.Collapsed;
+    }
+
+    private void OpenConnectionModal()
+    {
+        CloseAllModals();
+        PairedDevicesList.ItemsSource = _storage.GetPairedDevices();
+        ConnectionModal.Visibility = Visibility.Visible;
+        _ = _relayClient.RequestPairCodeAsync();
+    }
+
+    private void OpenUpdatesModal()
+    {
+        CloseAllModals();
+        CurrentVersionLabel.Text = $"Versão atual: v{UpdateService.CurrentVersionString}";
+        UpdatesModal.Visibility = Visibility.Visible;
+    }
+
+    private void OpenSettingsModal()
+    {
+        CloseAllModals();
+        TxtRelayUrl.Text = _storage.Settings.RelayUrl;
+        TxtRemoteWebUrl.Text = _storage.Settings.RemoteWebBaseUrl;
+        TxtVolumeStep.Text = _storage.Settings.VolumeStep.ToString();
+        TxtMonitorIndex.Text = _storage.Settings.MonitorIndex.ToString();
+        ChkAutoLock.IsChecked = _storage.Settings.AutoLockInputOnRemote;
+        SettingsModal.Visibility = Visibility.Visible;
+    }
+
+    private void BtnConnection_Click(object sender, RoutedEventArgs e) => OpenConnectionModal();
+    private void BtnUpdates_Click(object sender, RoutedEventArgs e) => OpenUpdatesModal();
+    private void BtnSettings_Click(object sender, RoutedEventArgs e) => OpenSettingsModal();
+
+    private void BtnExit_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllModals();
+        ExitModal.Visibility = Visibility.Visible;
+    }
+
+    private void BtnCloseModals_Click(object sender, RoutedEventArgs e) => CloseAllModals();
+
+    private async void BtnRefreshCode_Click(object sender, RoutedEventArgs e)
+    {
+        PairCodeText.Text = "...";
+        await _relayClient.RequestPairCodeAsync();
+    }
+
+    private async void BtnCheckUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        await RunCheckUpdatesAsync();
+    }
+
+    private async Task RunCheckUpdatesAsync()
+    {
+        BtnCheckUpdates.IsEnabled = false;
+        BtnApplyUpdate.Visibility = Visibility.Collapsed;
+        UpdateProgressBar.Visibility = Visibility.Collapsed;
+        UpdateProgressPercentText.Visibility = Visibility.Collapsed;
+        UpdateStatusText.Text = "Verificando atualizações...";
+
+        try
+        {
+            _pendingUpdate = await _updateService.CheckForUpdatesAsync();
+            if (_pendingUpdate != null)
+            {
+                UpdateStatusText.Text = $"Nova versão disponível: v{_pendingUpdate.Version}!\n{_pendingUpdate.ReleaseNotes}";
+                BtnApplyUpdate.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                UpdateStatusText.Text = $"Você já está na versão mais recente (v{UpdateService.CurrentVersionString}).";
+            }
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusText.Text = $"Não foi possível verificar atualizações: {ex.Message}";
+        }
+        finally
+        {
+            BtnCheckUpdates.IsEnabled = true;
+        }
+    }
+
+    private async void BtnApplyUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pendingUpdate == null) return;
+
+        BtnApplyUpdate.IsEnabled = false;
+        BtnCheckUpdates.IsEnabled = false;
+        UpdateProgressBar.Visibility = Visibility.Visible;
+        UpdateProgressPercentText.Visibility = Visibility.Visible;
+
+        var progress = new Progress<UpdateProgress>(p =>
+        {
+            UpdateStatusText.Text = p.StatusMessage;
+            UpdateProgressBar.Value = p.Percentage;
+            UpdateProgressPercentText.Text = $"{p.Percentage:0}%";
+        });
+
+        try
+        {
+            bool applied = await _updateService.DownloadAndApplyUpdateAsync(_pendingUpdate, progress);
+            if (applied)
+            {
+                _hud.ShowTransition("Atualizando SmartTV...", "Reiniciando com a nova versão...");
+                await Task.Delay(500);
+                Application.Current.Shutdown(0);
+            }
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusText.Text = $"Erro ao aplicar atualização: {ex.Message}";
+            BtnApplyUpdate.IsEnabled = true;
+            BtnCheckUpdates.IsEnabled = true;
+        }
+    }
+
+    private async void BtnSaveSettings_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllModals();
+        _hud.ShowTransition("Salvando...", "Aplicando configurações");
+
+        _storage.Settings.RelayUrl = TxtRelayUrl.Text.Trim();
+        _storage.Settings.RemoteWebBaseUrl = TxtRemoteWebUrl.Text.Trim();
+        if (int.TryParse(TxtVolumeStep.Text, out int step))
+        {
+            _storage.Settings.VolumeStep = Math.Clamp(step, 1, 20);
+        }
+        if (int.TryParse(TxtMonitorIndex.Text, out int mon))
+        {
+            _storage.Settings.MonitorIndex = Math.Max(0, mon);
+        }
+        _storage.Settings.AutoLockInputOnRemote = ChkAutoLock.IsChecked == true;
+        _storage.SaveSettings();
+
+        await Task.Delay(450);
+        _hud.HideTransition();
+        _hud.ShowToast("Configurações salvas!", "success");
+    }
+
+    private async void BtnClearCache_Click(object sender, RoutedEventArgs e)
+    {
+        _hud.ShowTransition("Limpando cache...", "Mantendo suas contas conectadas");
+        await WebViewHost.ClearBrowsingCacheAsync();
+        await Task.Delay(400);
+        _hud.HideTransition();
+        _hud.ShowToast("Cache limpo com sucesso!", "success");
+    }
+
+    private async void BtnConfirmExit_Click(object sender, RoutedEventArgs e)
+    {
+        await ShutdownGracefullyAsync();
+    }
+
+    private async Task ShutdownGracefullyAsync()
+    {
+        if (_isShuttingDown) return;
+        _isShuttingDown = true;
+
+        CloseAllModals();
+        _hud.ShowTransition("Saindo...", "Encerrando conexões e salvando estado");
+        _inputLockService.Unlock("Encerrando aplicativo");
+
+        try
+        {
+            await _relayClient.StopAsync();
+        }
+        catch { }
+
+        await Task.Delay(450);
+        Application.Current.Shutdown(0);
+    }
+}
