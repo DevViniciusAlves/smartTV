@@ -68,6 +68,7 @@ public sealed class AppSettings
     public int MonitorIndex { get; set; } = 0;
     public bool AutoCheckUpdates { get; set; } = true;
     public string TvName { get; set; } = Environment.MachineName;
+    public string? SavedPairCode { get; set; }
 }
 
 /// <summary>

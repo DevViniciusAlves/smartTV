@@ -650,8 +650,47 @@ public partial class MainWindow : Window
         }
     }
 
+    private void ToggleFullscreen()
+    {
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowStyle = WindowStyle.None;
+            WindowState = WindowState.Maximized;
+            Activate();
+            _hud.Show();
+            _hud.SyncBounds(this);
+            _hud.ShowToast("Tela cheia ativada", "info");
+        }
+        else if (WindowState == WindowState.Maximized && WindowStyle == WindowStyle.None)
+        {
+            WindowStyle = WindowStyle.SingleBorderWindow;
+            ResizeMode = ResizeMode.CanResize;
+            WindowState = WindowState.Normal;
+            Width = 1280;
+            Height = 720;
+            _hud.SyncBounds(this);
+            _hud.ShowToast("Saiu da tela cheia (aperte F para voltar)", "info");
+        }
+        else
+        {
+            WindowStyle = WindowStyle.None;
+            ResizeMode = ResizeMode.NoResize;
+            WindowState = WindowState.Maximized;
+            Activate();
+            _hud.SyncBounds(this);
+            _hud.ShowToast("Modo tela cheia ativado (aperte F para sair)", "info");
+        }
+    }
+
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if ((e.Key == Key.F || e.Key == Key.F11) && Keyboard.FocusedElement is not TextBox)
+        {
+            ToggleFullscreen();
+            e.Handled = true;
+            return;
+        }
+
         if (_currentView == "home")
         {
             if (e.Key == Key.Escape)
@@ -687,12 +726,87 @@ public partial class MainWindow : Window
         ExitModal.Visibility = Visibility.Collapsed;
     }
 
+    private string _currentPairCode = string.Empty;
+    private bool _isPairCodeVisible = true;
+
+    private void DisplayPairCode(string code, bool persist)
+    {
+        if (string.IsNullOrWhiteSpace(code)) return;
+        _currentPairCode = code.Trim();
+
+        if (persist && _storage.Settings.SavedPairCode != _currentPairCode)
+        {
+            _storage.Settings.SavedPairCode = _currentPairCode;
+            _storage.SaveSettings();
+        }
+
+        UpdatePairCodeDisplayText();
+
+        try
+        {
+            QrCodeImage.Source = _pairingService.GenerateQrCodeBitmap(_storage.Settings.RemoteWebBaseUrl, _currentPairCode);
+            PairUrlText.Text = _pairingService.BuildPairingUrl(_storage.Settings.RemoteWebBaseUrl, _currentPairCode);
+        }
+        catch
+        {
+            // Ignore QR errors
+        }
+    }
+
+    private void UpdatePairCodeDisplayText()
+    {
+        if (string.IsNullOrWhiteSpace(_currentPairCode))
+        {
+            PairCodeText.Text = "- - -   - - -";
+            return;
+        }
+
+        if (!_isPairCodeVisible)
+        {
+            PairCodeText.Text = "• • •   • • •";
+            BtnToggleCodeVisibility.Content = "Ver Código";
+            return;
+        }
+
+        BtnToggleCodeVisibility.Content = "Ocultar Código";
+        PairCodeText.Text = _currentPairCode.Length == 6
+            ? $"{_currentPairCode[0]} {_currentPairCode[1]} {_currentPairCode[2]}   {_currentPairCode[3]} {_currentPairCode[4]} {_currentPairCode[5]}"
+            : _currentPairCode;
+    }
+
     private void OpenConnectionModal()
     {
         CloseAllModals();
         PairedDevicesList.ItemsSource = _storage.GetPairedDevices();
+
+        var saved = _storage.Settings.SavedPairCode;
+        if (string.IsNullOrWhiteSpace(saved))
+        {
+            saved = Random.Shared.Next(100000, 999999).ToString();
+        }
+
+        DisplayPairCode(saved, persist: true);
         ConnectionModal.Visibility = Visibility.Visible;
-        _ = _relayClient.RequestPairCodeAsync();
+
+        if (_relayClient.Status == ConnectionStatus.Connected)
+        {
+            _ = _relayClient.RequestPairCodeAsync();
+        }
+    }
+
+    private void BtnToggleCodeVisibility_Click(object sender, RoutedEventArgs e)
+    {
+        _isPairCodeVisible = !_isPairCodeVisible;
+        UpdatePairCodeDisplayText();
+    }
+
+    private void BtnCopyCode_Click(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrWhiteSpace(_currentPairCode))
+        {
+            Clipboard.SetText(_currentPairCode);
+            _hud.ShowToast($"Código {_currentPairCode} copiado!", "success");
+        }
     }
 
     private void OpenUpdatesModal()
@@ -727,8 +841,12 @@ public partial class MainWindow : Window
 
     private async void BtnRefreshCode_Click(object sender, RoutedEventArgs e)
     {
-        PairCodeText.Text = "...";
-        await _relayClient.RequestPairCodeAsync();
+        var newLocalCode = Random.Shared.Next(100000, 999999).ToString();
+        DisplayPairCode(newLocalCode, persist: true);
+        if (_relayClient.Status == ConnectionStatus.Connected)
+        {
+            await _relayClient.RequestPairCodeAsync();
+        }
     }
 
     private async void BtnCheckUpdates_Click(object sender, RoutedEventArgs e)

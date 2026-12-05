@@ -239,7 +239,9 @@
                     </Border>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,24,0,0">
-                        <Button Content="Novo Código" Style="{StaticResource TopBarButtonStyle}" Margin="0,0,12,0" Click="BtnRefreshCode_Click"/>
+                        <Button x:Name="BtnToggleCodeVisibility" Content="Ocultar Código" Style="{StaticResource TopBarButtonStyle}" Margin="0,0,10,0" Click="BtnToggleCodeVisibility_Click"/>
+                        <Button Content="Copiar Código" Style="{StaticResource TopBarButtonStyle}" Margin="0,0,10,0" Click="BtnCopyCode_Click"/>
+                        <Button Content="Novo Código" Style="{StaticResource TopBarButtonStyle}" Margin="0,0,10,0" Click="BtnRefreshCode_Click"/>
                         <Button Content="Fechar" Style="{StaticResource PrimaryButtonStyle}" Click="BtnCloseModals_Click"/>
                     </StackPanel>
                 </StackPanel>
@@ -290,11 +292,18 @@
                 <StackPanel>
                     <TextBlock Text="Configurações" FontSize="28" FontWeight="Bold" Margin="0,0,0,20"/>
 
-                    <TextBlock Text="URL do Servidor Relay (WebSocket)" FontSize="13" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6"/>
-                    <TextBox x:Name="TxtRelayUrl" Style="{StaticResource DarkTextBoxStyle}" Margin="0,0,0,14"/>
+                    <StackPanel Visibility="Collapsed">
+                        <TextBlock Text="URL do Servidor Relay (WebSocket)" FontSize="13" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+                        <TextBox x:Name="TxtRelayUrl" Style="{StaticResource DarkTextBoxStyle}" IsReadOnly="True" IsEnabled="False" Margin="0,0,0,14"/>
 
-                    <TextBlock Text="URL Base do Controle Remoto (Web/PWA)" FontSize="13" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6"/>
-                    <TextBox x:Name="TxtRemoteWebUrl" Style="{StaticResource DarkTextBoxStyle}" Margin="0,0,0,14"/>
+                        <TextBlock Text="URL Base do Controle Remoto (Web/PWA)" FontSize="13" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+                        <TextBox x:Name="TxtRemoteWebUrl" Style="{StaticResource DarkTextBoxStyle}" IsReadOnly="True" IsEnabled="False" Margin="0,0,0,14"/>
+                    </StackPanel>
+
+                    <Border Background="#0F141E" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,0,16">
+                        <TextBlock Text="Conexão do controle bloqueada no servidor oficial — pareie apenas usando o código de 6 dígitos na aba Conexão."
+                                   FontSize="13" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+                    </Border>
 
                     <Grid Margin="0,0,0,14">
                         <Grid.ColumnDefinitions>
