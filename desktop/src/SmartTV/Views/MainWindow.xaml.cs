@@ -83,19 +83,9 @@ public partial class MainWindow : Window
         SplashStatusText.Text = "Iniciando SmartTV...";
         await Task.Delay(350);
 
-        SplashStatusText.Text = "Conectando ao servidor...";
-        await _relayClient.StartAsync();
+        SplashStatusText.Text = "Carregando interface...";
+        await Task.Delay(250);
 
-        try
-        {
-            await WebViewHost.InitializeAsync();
-        }
-        catch
-        {
-            _hud.ShowToast("WebView2 não encontrado. Instale o Microsoft Edge WebView2 Runtime.", "warning");
-        }
-
-        await Task.Delay(350);
         SplashOverlay.Visibility = Visibility.Collapsed;
 
         if (_streamButtons.Count > 0)
@@ -107,6 +97,32 @@ public partial class MainWindow : Window
         {
             _hud.ShowToast($"Atualizado para v{UpdateService.CurrentVersionString}!", "success");
         }
+
+        // Conecta ao servidor em segundo plano (sem travar a tela inicial)
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _relayClient.StartAsync();
+            }
+            catch
+            {
+                // Status já refletido na barra superior
+            }
+        });
+
+        // Inicializa WebView2 em segundo plano sem travar a Home
+        _ = Dispatcher.InvokeAsync(async () =>
+        {
+            try
+            {
+                await WebViewHost.InitializeAsync();
+            }
+            catch
+            {
+                _hud.ShowToast("WebView2 não encontrado. Instale o Microsoft Edge WebView2 Runtime.", "warning");
+            }
+        });
     }
 
     private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
