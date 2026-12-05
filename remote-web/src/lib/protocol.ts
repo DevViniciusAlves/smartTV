@@ -73,6 +73,8 @@ export type RemoteAction =
   | "MOUSE_MOVE"
   | "MOUSE_CLICK"
   | "TOGGLE_INPUT_LOCK"
+  | "TOGGLE_FULLSCREEN"
+  | "MINIMIZE_WINDOW"
   | "CHECK_UPDATES"
   | "EXIT_APP";
 

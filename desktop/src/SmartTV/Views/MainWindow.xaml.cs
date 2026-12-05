@@ -160,12 +160,24 @@ public partial class MainWindow : Window
                 Tag = profile
             };
 
-            btn.GotFocus += (_, _) =>
+            void ApplyStreamPreview()
             {
                 var c = (Color)ColorConverter.ConvertFromString(profile.AccentColor);
-                HeroAmbientColorStop.Color = Color.FromArgb(0x88, c.R, c.G, c.B);
+                HeroAmbientColorStop.Color = Color.FromArgb(0xB8, c.R, c.G, c.B);
                 HeroServiceTag.Text = $"{profile.Name} • {profile.Subtitle}";
-            };
+                HeroTitleText.Text = profile.Name;
+                HeroSubtitleText.Text = profile.Id switch
+                {
+                    "youtube" => "Assista vídeos, lives e canais no Modo TV otimizado para controle remoto.",
+                    "netflix" => "Séries originais, filmes premiados e documentários dentro do SmartTV.",
+                    "prime" => "Amazon Originals, filmes, esportes ao vivo e canais em alta definição.",
+                    "disney" => "Clássicos Disney, Pixar, Marvel, Star Wars e National Geographic.",
+                    _ => "Séries HBO, filmes da Warner Bros. e estreias exclusivas na sua TV."
+                };
+            }
+
+            btn.GotFocus += (_, _) => ApplyStreamPreview();
+            btn.MouseEnter += (_, _) => ApplyStreamPreview();
 
             btn.Click += async (_, _) => await OpenStreamAsync(profile);
             StreamsGrid.Children.Add(btn);
@@ -524,6 +536,39 @@ public partial class MainWindow : Window
                 return;
             case "TOGGLE_INPUT_LOCK":
                 _inputLockService.Toggle();
+                return;
+            case "TOGGLE_FULLSCREEN":
+                if (WindowState == WindowState.Minimized)
+                {
+                    WindowState = WindowState.Maximized;
+                    WindowStyle = WindowStyle.None;
+                    Activate();
+                    _hud.Show();
+                    _hud.SyncBounds(this);
+                    _hud.ShowToast("Tela cheia restaurada", "info");
+                }
+                else if (WindowState == WindowState.Maximized && WindowStyle == WindowStyle.None)
+                {
+                    WindowStyle = WindowStyle.SingleBorderWindow;
+                    WindowState = WindowState.Normal;
+                    Width = 1280;
+                    Height = 720;
+                    _hud.SyncBounds(this);
+                    _hud.ShowToast("Modo janela ativado", "info");
+                }
+                else
+                {
+                    WindowStyle = WindowStyle.None;
+                    WindowState = WindowState.Maximized;
+                    Activate();
+                    _hud.SyncBounds(this);
+                    _hud.ShowToast("Modo tela cheia ativado", "info");
+                }
+                return;
+            case "MINIMIZE_WINDOW":
+                _inputLockService.Unlock("Janela minimizada pelo controle");
+                _hud.Hide();
+                WindowState = WindowState.Minimized;
                 return;
             case "HOME":
                 await ReturnToHomeAsync();

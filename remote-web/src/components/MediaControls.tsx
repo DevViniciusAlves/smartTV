@@ -10,6 +10,8 @@ import {
   Volume1,
   VolumeX,
   Power,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 import { RemoteAction } from "@/lib/protocol";
 
@@ -152,7 +154,29 @@ export function MediaControls({
         </button>
       </div>
 
-      {/* Row 3: Mute & Power/Sair */}
+      {/* Row 3: Tela Cheia & Minimizar */}
+      <div className="grid grid-cols-2 gap-2.5">
+        <button
+          type="button"
+          disabled={disabled}
+          onPointerDown={handleTap("TOGGLE_FULLSCREEN")}
+          className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-remote-elevated border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
+        >
+          <Maximize2 className="h-4 w-4" />
+          <span>Tela Cheia</span>
+        </button>
+        <button
+          type="button"
+          disabled={disabled}
+          onPointerDown={handleTap("MINIMIZE_WINDOW")}
+          className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-remote-elevated border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
+        >
+          <Minimize2 className="h-4 w-4" />
+          <span>Minimizar</span>
+        </button>
+      </div>
+
+      {/* Row 4: Mute & Power/Sair */}
       <div className="grid grid-cols-2 gap-2.5">
         <button
           type="button"

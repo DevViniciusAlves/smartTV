@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { STREAMS, StreamApp } from "@/lib/protocol";
 
 interface StreamShortcutsProps {
@@ -24,6 +24,8 @@ export function StreamShortcuts({
   onOpenStream,
   disabled = false,
 }: StreamShortcutsProps) {
+  const [pendingStream, setPendingStream] = useState<StreamApp | null>(null);
+
   return (
     <section aria-label="Atalhos de Streaming" className="select-none">
       <div className="mb-2 flex items-center justify-between px-1">
@@ -48,11 +50,10 @@ export function StreamShortcuts({
               key={stream.id}
               type="button"
               disabled={disabled}
-              onPointerDown={(e) => {
+              onClick={() => {
                 if (disabled) return;
-                e.preventDefault();
                 vibrate(14);
-                onOpenStream(stream);
+                setPendingStream(stream);
               }}
               style={{
                 borderColor: isActive ? stream.accentColor : undefined,
@@ -95,6 +96,47 @@ export function StreamShortcuts({
           );
         })}
       </div>
+
+      {pendingStream && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-5 backdrop-blur-sm"
+          onClick={() => setPendingStream(null)}
+        >
+          <div
+            className="w-full max-w-xs rounded-2xl bg-remote-surface border border-remote-border p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-base font-semibold text-white">
+              {activeStream ? `Trocar para ${pendingStream.name}?` : `Abrir ${pendingStream.name}?`}
+            </h3>
+            <p className="mt-1.5 text-xs text-zinc-400">
+              Tem certeza que deseja {activeStream ? "sair do streaming atual e abrir" : "abrir"}{" "}
+              <strong className="text-zinc-200">{pendingStream.name}</strong> na TV?
+            </p>
+            <div className="mt-4 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPendingStream(null)}
+                className="rounded-xl bg-remote-elevated border border-remote-border py-2.5 text-xs font-medium text-zinc-200 active:scale-95 transition"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  vibrate(18);
+                  onOpenStream(pendingStream);
+                  setPendingStream(null);
+                }}
+                style={{ backgroundColor: pendingStream.accentColor }}
+                className="rounded-xl py-2.5 text-xs font-semibold text-white active:scale-95 transition"
+              >
+                Confirmar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
