@@ -19,8 +19,14 @@
 
         <!-- ==================== HOME SHELL VIEW ==================== -->
         <Grid x:Name="HomeShellView" Background="#070B12">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="84"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="52"/>
+            </Grid.RowDefinitions>
+
             <!-- Cinematic Ambient Backdrop (Samsung TV / Google TV style) -->
-            <Grid IsHitTestVisible="False">
+            <Grid Grid.RowSpan="3" IsHitTestVisible="False">
                 <Border>
                     <Border.Background>
                         <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
@@ -50,12 +56,6 @@
                     </Border.Background>
                 </Border>
             </Grid>
-
-            <Grid.RowDefinitions>
-                <RowDefinition Height="84"/>
-                <RowDefinition Height="*"/>
-                <RowDefinition Height="52"/>
-            </Grid.RowDefinitions>
 
             <!-- Top Bar -->
             <Border Grid.Row="0"
