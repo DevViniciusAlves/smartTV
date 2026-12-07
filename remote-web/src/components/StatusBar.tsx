@@ -96,64 +96,32 @@ export function StatusBar({
   ];
 
   return (
-    <header className="w-full rounded-2xl bg-remote-surface border border-remote-border px-3.5 py-2.5 shadow-tactile">
+    <header className="w-full rounded-2xl bg-remote-surface border border-remote-border px-3 py-2.5 shadow-tactile space-y-2">
+      {/* Row 1: TV name + Status Pill + Settings/Unpair */}
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-remote-elevated border border-remote-border text-zinc-200">
             <Tv className="h-4 w-4" />
           </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <h1 className="truncate text-sm font-semibold text-zinc-100 leading-tight">
-                {tvName || "SmartTV"}
-              </h1>
-              {inputLocked && (
-                <span
-                  title="Teclado e Mouse do PC travados"
-                  className="inline-flex items-center gap-0.5 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300 border border-amber-500/25"
-                >
-                  <Lock className="h-2.5 w-2.5" />
-                  PC
-                </span>
-              )}
-            </div>
-            <div className="mt-1 flex items-center gap-2">
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-bold tracking-wider ${meta.badgeClass}`}
-              >
-                <span className={`h-1.5 w-1.5 rounded-full ${meta.dotClass}`} />
-                {meta.label}
-              </span>
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-zinc-400">
-                {muted ? (
-                  <VolumeX className="h-3.5 w-3.5 text-rose-400" />
-                ) : (
-                  <Volume2 className="h-3.5 w-3.5 text-zinc-400" />
-                )}
-                <span>{muted ? "Mudo" : `${Math.round(volume)}%`}</span>
-              </span>
-            </div>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <h1 className="truncate text-sm font-semibold text-zinc-100 leading-tight">
+              {tvName || "SmartTV"}
+            </h1>
+            <span
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold tracking-wider ${meta.badgeClass}`}
+            >
+              <span className={`h-1.5 w-1.5 rounded-full ${meta.dotClass}`} />
+              {meta.label}
+            </span>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={() => {
-              setConfirmNow(false);
-              setShutdownModalOpen(true);
-            }}
-            aria-label="Desligar PC"
-            className="flex h-9 items-center gap-1 rounded-xl bg-rose-950/50 border border-rose-500/35 px-2.5 text-[11px] font-semibold text-rose-300 hover:bg-rose-950/75 active:scale-95 transition"
-          >
-            <Power className="h-3.5 w-3.5" />
-            <span>Desligar PC</span>
-          </button>
-          <button
-            type="button"
             onClick={onOpenSettings}
             aria-label="Configurações do servidor"
-            className="flex h-9 w-9 items-center justify-center rounded-xl bg-remote-elevated border border-remote-border text-zinc-400 hover:text-zinc-100 active:scale-95 transition"
+            className="flex h-8 w-8 items-center justify-center rounded-xl bg-remote-elevated border border-remote-border text-zinc-400 hover:text-zinc-100 active:scale-95 transition"
           >
             <Settings className="h-4 w-4" />
           </button>
@@ -162,12 +130,47 @@ export function StatusBar({
             onClick={onUnpair}
             aria-label="Desparear ou trocar TV"
             title="Desparear / Trocar TV"
-            className="flex h-9 items-center gap-1.5 rounded-xl bg-remote-elevated border border-remote-border px-2.5 text-xs font-medium text-zinc-300 hover:text-rose-300 hover:border-rose-500/30 active:scale-95 transition"
+            className="flex h-8 w-8 items-center justify-center rounded-xl bg-remote-elevated border border-remote-border text-zinc-300 hover:text-rose-300 hover:border-rose-500/30 active:scale-95 transition"
           >
             <Unlink className="h-3.5 w-3.5" />
-            <span className="hidden xs:inline">Trocar</span>
           </button>
         </div>
+      </div>
+
+      {/* Row 2: Volume + PC Lock badge + Desligar PC */}
+      <div className="flex items-center justify-between gap-2 border-t border-white/5 pt-2">
+        <div className="flex items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300">
+            {muted ? (
+              <VolumeX className="h-3.5 w-3.5 text-rose-400" />
+            ) : (
+              <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
+            )}
+            <span>{muted ? "Mudo" : `${Math.round(volume)}%`}</span>
+          </span>
+          {inputLocked && (
+            <span
+              title="Modo Controle ativo"
+              className="inline-flex items-center gap-0.5 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300 border border-amber-500/25"
+            >
+              <Lock className="h-2.5 w-2.5" />
+              PC
+            </span>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            setConfirmNow(false);
+            setShutdownModalOpen(true);
+          }}
+          aria-label="Desligar PC"
+          className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg bg-rose-950/60 border border-rose-500/40 px-2.5 text-[11px] font-semibold text-rose-300 hover:bg-rose-950/80 active:scale-95 transition"
+        >
+          <Power className="h-3.5 w-3.5" />
+          <span>Desligar PC</span>
+        </button>
       </div>
 
       {shutdownModalOpen && (

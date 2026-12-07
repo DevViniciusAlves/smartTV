@@ -114,33 +114,33 @@ export function MediaControls({
         </button>
       </div>
 
-      {/* Row 2: Vol -, Play/Pause, Vol + */}
+      {/* Row 2: Vol - (Vermelho), Play/Pause, Vol + (Verde) */}
       <div className="grid grid-cols-3 gap-1.5 items-center">
         <button
           type="button"
           disabled={disabled}
           onClick={handleTap("VOL_DOWN")}
-          className="flex h-11 items-center justify-center gap-1.5 rounded-xl bg-emerald-950/60 border border-emerald-500/45 text-sm font-semibold text-emerald-300 shadow-tactile hover:bg-emerald-950/80 active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
+          className="flex h-14 items-center justify-center gap-1.5 rounded-xl bg-rose-950/70 border border-rose-500/50 text-base font-bold text-rose-300 shadow-tactile hover:bg-rose-900/75 active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
         >
-          <Volume1 className="h-4 w-4" />
+          <Volume1 className="h-5 w-5" />
           <span>Vol −</span>
         </button>
         <button
           type="button"
           disabled={disabled}
           onClick={handleTap("PLAY_PAUSE")}
-          className="flex h-11 items-center justify-center gap-1.5 rounded-xl bg-remote-elevated border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
+          className="flex h-14 items-center justify-center gap-1.5 rounded-xl bg-remote-elevated border border-remote-border text-sm font-semibold text-zinc-200 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
         >
-          <Play className="h-3.5 w-3.5 fill-current" />
+          <Play className="h-4 w-4 fill-current" />
           <span>Play</span>
         </button>
         <button
           type="button"
           disabled={disabled}
           onClick={handleTap("VOL_UP")}
-          className="flex h-11 items-center justify-center gap-1.5 rounded-xl bg-emerald-950/60 border border-emerald-500/45 text-sm font-semibold text-emerald-300 shadow-tactile hover:bg-emerald-950/80 active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
+          className="flex h-14 items-center justify-center gap-1.5 rounded-xl bg-emerald-950/70 border border-emerald-500/50 text-base font-bold text-emerald-300 shadow-tactile hover:bg-emerald-900/75 active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
         >
-          <Volume2 className="h-4 w-4" />
+          <Volume2 className="h-5 w-5" />
           <span>Vol +</span>
         </button>
       </div>
