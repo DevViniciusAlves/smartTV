@@ -118,7 +118,7 @@ public partial class MainWindow : Window
         _inputLockService.Unlock("Encerrando aplicativo");
         try { _hud.Close(); } catch { }
         try { WebViewHost.Dispose(); } catch { }
-        try { _relayClient.Dispose(); } catch { }
+        _ = Task.Run(() => { try { _relayClient.Dispose(); } catch { } });
     }
 
     private void BuildStreamingCards()
@@ -1082,16 +1082,19 @@ public partial class MainWindow : Window
         _isShuttingDown = true;
 
         CloseAllModals();
-        _hud.ShowTransition("Saindo...", "Encerrando conexões e salvando estado");
+        _hud.ShowTransition("Saindo...", "Encerrando SmartTV");
         _inputLockService.Unlock("Encerrando aplicativo");
 
         try
         {
-            await _relayClient.StopAsync();
+            await Task.WhenAny(_relayClient.StopAsync(), Task.Delay(600));
         }
         catch { }
 
-        await Task.Delay(450);
+        await Task.Delay(250);
+        try { _hud.Close(); } catch { }
+        try { ((App)Application.Current).TrayService?.Dispose(); } catch { }
         Application.Current.Shutdown(0);
+        Environment.Exit(0);
     }
 }

@@ -135,5 +135,6 @@ public partial class App : System.Windows.Application
         catch { }
 
         base.OnExit(e);
+        Environment.Exit(0);
     }
 }
