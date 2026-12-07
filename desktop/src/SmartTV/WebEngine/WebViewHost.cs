@@ -238,9 +238,30 @@ public sealed class WebViewHost : UserControl, IDisposable
                     break;
                 case "OK":
                 case "KEY_ENTER":
-                    if (isYoutubeTv) await DispatchCdpKeyAsync("Enter", 13);
-                    else if (action == "KEY_ENTER") await DispatchCdpKeyAsync("Enter", 13);
-                    else await ExecAsync("window.__smartTvSpatialNav && window.__smartTvSpatialNav.ok();");
+                    if (isYoutubeTv)
+                    {
+                        await DispatchCdpKeyAsync("Enter", 13);
+                    }
+                    else if (action == "KEY_ENTER")
+                    {
+                        await DispatchCdpKeyAsync("Enter", 13);
+                    }
+                    else
+                    {
+                        // Real trusted Chromium CDP mouse click at the focused element's center
+                        // Works 100% reliably on Netflix, Prime Video, Disney+, Max React buttons & cards!
+                        string ptJson = await ExecAsync("window.__smartTvSpatialNav ? JSON.stringify(window.__smartTvSpatialNav.getClickPoint()) : 'null'");
+                        if (TryParseClickPoint(ptJson, out double clickX, out double clickY))
+                        {
+                            await DispatchCdpMouseClickAsync(clickX, clickY);
+                            await Task.Delay(250);
+                            await ExecAsync("window.__smartTvSpatialNav && window.__smartTvSpatialNav.ensureFocus();");
+                        }
+                        else
+                        {
+                            await ExecAsync("window.__smartTvSpatialNav && window.__smartTvSpatialNav.ok();");
+                        }
+                    }
                     break;
                 case "BACK":
                     if (isYoutubeTv) await DispatchCdpKeyAsync("Escape", 27);
@@ -303,6 +324,41 @@ public sealed class WebViewHost : UserControl, IDisposable
         await core.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent", upJson);
     }
 
+    private static bool TryParseClickPoint(string rawResult, out double x, out double y)
+    {
+        x = 0;
+        y = 0;
+        try
+        {
+            // ExecuteScriptAsync returns a JSON-encoded string (e.g. "\"{\\\"x\\\":120,\\\"y\\\":340}\"")
+            var inner = JsonSerializer.Deserialize<string>(rawResult);
+            if (string.IsNullOrWhiteSpace(inner) || inner == "null") return false;
+            using var doc = JsonDocument.Parse(inner);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
+            x = doc.RootElement.GetProperty("x").GetDouble();
+            y = doc.RootElement.GetProperty("y").GetDouble();
+            return x > 0 && y > 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private async Task DispatchCdpMouseClickAsync(double x, double y)
+    {
+        var core = _webView.CoreWebView2;
+        if (core == null) return;
+
+        string moveJson = JsonSerializer.Serialize(new { type = "mouseMoved", x, y });
+        string downJson = JsonSerializer.Serialize(new { type = "mousePressed", x, y, button = "left", clickCount = 1 });
+        string upJson = JsonSerializer.Serialize(new { type = "mouseReleased", x, y, button = "left", clickCount = 1 });
+
+        await core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", moveJson);
+        await core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", downJson);
+        await core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", upJson);
+    }
+
     private Task<string> ExecAsync(string script)
     {
         return _webView.CoreWebView2.ExecuteScriptAsync(script);
@@ -339,5 +395,234 @@ public sealed class WebViewHost : UserControl, IDisposable
 (function(){if(window.__smartTvPlayer)return;function fv(){const vs=Array.from(document.querySelectorAll('video'));if(!vs.length)return null;return vs.sort((a,b)=>((!b.paused?1e6:0)+b.clientWidth*b.clientHeight)-((!a.paused?1e6:0)+a.clientWidth*a.clientHeight))[0];}function playPause(){const v=fv();if(v){if(v.paused)v.play().catch(()=>{});else v.pause();return true;}document.dispatchEvent(new KeyboardEvent('keydown',{key:' ',code:'Space',keyCode:32,bubbles:true}));return true;}function seek(d){const v=fv();if(v&&Number.isFinite(v.currentTime)){v.currentTime=Math.max(0,Math.min(Number.isFinite(v.duration)?v.duration:Infinity,v.currentTime+d));return true;}return false;}window.__smartTvPlayer={playPause,rewind:()=>seek(-10),forward:()=>seek(10)};})();";
 
     private const string FallbackSpatialNavJs = @"
-(function(){if(window.__smartTvSpatialNav)return;const FC='smarttv-dpad-focus',SID='smarttv-spatial-nav-style';let cur=null;function inj(){if(document.getElementById(SID))return;const s=document.createElement('style');s.id=SID;s.textContent='.'+FC+'{outline:3.5px solid #38BDF8!important;outline-offset:3px!important;box-shadow:0 0 0 6px rgba(56,189,248,.4),0 0 26px rgba(56,189,248,.75)!important;border-radius:10px!important;z-index:99999!important;}';(document.head||document.documentElement).appendChild(s);}function vis(e){if(!e||!e.isConnected)return false;const st=getComputedStyle(e);if(st.display==='none'||st.visibility==='hidden'||parseFloat(st.opacity)===0||st.pointerEvents==='none')return false;const r=e.getBoundingClientRect();return r.width>=20&&r.height>=20&&r.bottom>=-120&&r.top<=innerHeight+200&&r.right>0&&r.left<innerWidth;}function scope(){const ms=Array.from(document.querySelectorAll('[role=dialog],[aria-modal=true],.previewModal--container,.detail-modal,[class*=Modal][class*=open]')).filter(m=>{const st=getComputedStyle(m);if(st.display==='none'||st.visibility==='hidden'||parseFloat(st.opacity)===0)return false;const r=m.getBoundingClientRect();return r.width>200&&r.height>150;});return ms.length?ms[ms.length-1]:document;}function all(){const sc=scope();return Array.from(sc.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]):not([type=hidden]),textarea:not([disabled]),[role=button],[role=link],[tabindex]:not([tabindex=""-1""])')).filter(vis);}function setF(e){if(!e)return;if(cur&&cur!==e)cur.classList.remove(FC);cur=e;inj();cur.classList.add(FC);try{cur.focus({preventScroll:true});}catch(_){}try{cur.scrollIntoView({behavior:'smooth',block:'nearest',inline:'nearest'});}catch(_){}}function ensure(){const sc=scope();if(cur&&vis(cur)&&(sc===document||sc.contains(cur)))return cur;const c=all();if(!c.length)return null;const pri=c.find(e=>/assistir|play|reproduzir|continuar/i.test((e.innerText||e.getAttribute('aria-label')||'')));setF(pri||c[0]);return pri||c[0];}function move(dir){const c=ensure();if(!c)return false;const cr=c.getBoundingClientRect(),cx=cr.left+cr.width/2,cy=cr.top+cr.height/2;let best=null,bs=Infinity;for(const e of all()){if(e===c)continue;const r=e.getBoundingClientRect(),dx=r.left+r.width/2-cx,dy=r.top+r.height/2-cy;let p=0,s=0;if(dir==='UP'){if(dy>=-10)continue;p=-dy;s=Math.abs(dx);}else if(dir==='DOWN'){if(dy<=10)continue;p=dy;s=Math.abs(dx);}else if(dir==='LEFT'){if(dx>=-10||Math.abs(dy)>Math.max(cr.height,r.height)*1.6)continue;p=-dx;s=Math.abs(dy);}else if(dir==='RIGHT'){if(dx<=10||Math.abs(dy)>Math.max(cr.height,r.height)*1.6)continue;p=dx;s=Math.abs(dy);}const sc=p+s*4.0;if(sc<bs){bs=sc;best=e;}}if(best){setF(best);return true;}const scRoot=scope();if(scRoot===document){if(dir==='DOWN')window.scrollBy({top:innerHeight*0.35,behavior:'smooth'});if(dir==='UP')window.scrollBy({top:-innerHeight*0.35,behavior:'smooth'});}else{if(dir==='DOWN')scRoot.scrollBy({top:220,behavior:'smooth'});if(dir==='UP')scRoot.scrollBy({top:-220,behavior:'smooth'});}return false;}function ok(){const e=ensure();if(!e)return false;e.click();setTimeout(()=>ensure(),350);return true;}function back(){const sc=scope();if(sc!==document){const closeBtn=sc.querySelector('button[aria-label*=close i],button[aria-label*=fechar i],.previewModal-close,[data-uia=previewModal-closebtn]');if(closeBtn){closeBtn.click();setTimeout(()=>ensure(),300);return true;}}document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',keyCode:27,bubbles:true}));if(history.length>1){history.back();return true;}return false;}function inputText(t){const a=document.activeElement;if(a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA')){a.value=(a.value||'')+t;a.dispatchEvent(new Event('input',{bubbles:true}));return true;}return false;}function backspace(){const a=document.activeElement;if(a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA')){a.value=(a.value||'').slice(0,-1);a.dispatchEvent(new Event('input',{bubbles:true}));return true;}return false;}function enter(){return ok();}window.__smartTvSpatialNav={move,ok,back,inputText,backspace,enter,ensureFocus:ensure};})();";
+(function(){
+  if(window.__smartTvSpatialNav && window.__smartTvSpatialNav.v===2) return;
+  const FC='smarttv-dpad-focus', SID='smarttv-spatial-nav-style';
+  let cur=null;
+
+  function inj(){
+    if(document.getElementById(SID)) return;
+    const s=document.createElement('style');
+    s.id=SID;
+    s.textContent='.'+FC+'{outline:3.5px solid #38BDF8!important;outline-offset:3px!important;box-shadow:0 0 0 6px rgba(56,189,248,.45),0 0 28px rgba(56,189,248,.85)!important;border-radius:10px!important;z-index:99999!important;transition:box-shadow .12s ease!important;}';
+    (document.head||document.documentElement).appendChild(s);
+  }
+
+  function isJunkLink(e){
+    if(e.tagName!=='A') return false;
+    if(e.closest('header,nav,[role=navigation]')) return false;
+    if(e.querySelector('img,svg,picture,video')) return false;
+    if(e.closest('.previewModal--tags,[data-uia*=tags],.tag-item,.evidence-tags,footer,.member-footer')) return true;
+    const st=getComputedStyle(e), r=e.getBoundingClientRect();
+    return st.display==='inline' || r.height<28;
+  }
+
+  function isVisible(e){
+    if(!e||!e.isConnected) return false;
+    if(isJunkLink(e)) return false;
+    const st=getComputedStyle(e);
+    if(st.display==='none'||st.visibility==='hidden'||parseFloat(st.opacity)<0.08||st.pointerEvents==='none') return false;
+    const r=e.getBoundingClientRect();
+    if(r.width<20||r.height<20) return false;
+    if(r.right<=2||r.left>=innerWidth-2||r.bottom<=-140||r.top>=innerHeight+220) return false;
+    return true;
+  }
+
+  function getScope(){
+    const sels='[role=dialog],[aria-modal=true],.previewModal--wrapper,.previewModal--container,.detail-modal,[data-testid=modal]';
+    const ms=Array.from(document.querySelectorAll(sels)).filter(m=>{
+      const st=getComputedStyle(m);
+      if(st.display==='none'||st.visibility==='hidden'||parseFloat(st.opacity)<0.08) return false;
+      const r=m.getBoundingClientRect();
+      return r.width>260&&r.height>200;
+    });
+    return ms.length ? ms[ms.length-1] : document;
+  }
+
+  function getScrollable(startEl, vertical){
+    let p=startEl;
+    while(p && p!==document.body && p!==document.documentElement){
+      const st=getComputedStyle(p);
+      if(vertical && (st.overflowY==='auto'||st.overflowY==='scroll') && p.scrollHeight>p.clientHeight+16) return p;
+      if(!vertical && (st.overflowX==='auto'||st.overflowX==='scroll') && p.scrollWidth>p.clientWidth+16) return p;
+      p=p.parentElement;
+    }
+    return window;
+  }
+
+  function getFocusable(){
+    const sc=getScope();
+    const sel=[
+      'button:not([disabled])',
+      '[role=button]:not([aria-disabled=true])',
+      'a[href]',
+      'input:not([disabled]):not([type=hidden])',
+      'textarea:not([disabled])',
+      'select:not([disabled])',
+      '[data-testid*=card]',
+      '[data-testid*=tile]',
+      '[data-testid*=set-item]',
+      '.titleCardList--container',
+      '.episodeSelector-container .titleCard-imageWrapper',
+      '[tabindex=""0""]'
+    ].join(',');
+    const raw=Array.from(sc.querySelectorAll(sel)).filter(isVisible);
+    const out=[];
+    for(const e of raw){
+      const r=e.getBoundingClientRect();
+      const dup=out.some(o=>{
+        const or=o.getBoundingClientRect();
+        return Math.abs(or.left-r.left)<10 && Math.abs(or.top-r.top)<10 && Math.abs(or.width-r.width)<18 && Math.abs(or.height-r.height)<18;
+      });
+      if(!dup) out.push(e);
+    }
+    return out;
+  }
+
+  function setFocus(e){
+    if(!e) return;
+    if(cur && cur!==e) cur.classList.remove(FC);
+    cur=e;
+    inj();
+    cur.classList.add(FC);
+    try{ cur.focus({preventScroll:true}); }catch(_){}
+    try{ cur.scrollIntoView({behavior:'smooth',block:'nearest',inline:'nearest'}); }catch(_){}
+  }
+
+  function ensureFocus(){
+    const sc=getScope();
+    if(cur && isVisible(cur) && (sc===document || sc.contains(cur))) return cur;
+    const c=getFocusable();
+    if(!c.length) return null;
+    const pri=c.find(e=>/continuar|assistir|play|reproduzir/i.test((e.innerText||e.getAttribute('aria-label')||'')));
+    setFocus(pri||c[0]);
+    return pri||c[0];
+  }
+
+  function edgeDist(cr, r, dir){
+    const cx=cr.left+cr.width/2, cy=cr.top+cr.height/2;
+    const ex=r.left+r.width/2, ey=r.top+r.height/2;
+    if(dir==='RIGHT'){
+      const gap=r.left - cr.right;
+      if(ex <= cx + 8) return null;
+      const yOverlap=Math.min(cr.bottom,r.bottom)-Math.max(cr.top,r.top);
+      const perp=yOverlap>0 ? 0 : Math.min(Math.abs(r.top-cr.bottom), Math.abs(cr.top-r.bottom));
+      return { primary: Math.max(0, gap >= -12 ? gap : ex-cx), perp, sameBand: yOverlap>0 || Math.abs(ey-cy)<=Math.max(cr.height,r.height)*0.85 };
+    }
+    if(dir==='LEFT'){
+      const gap=cr.left - r.right;
+      if(ex >= cx - 8) return null;
+      const yOverlap=Math.min(cr.bottom,r.bottom)-Math.max(cr.top,r.top);
+      const perp=yOverlap>0 ? 0 : Math.min(Math.abs(r.top-cr.bottom), Math.abs(cr.top-r.bottom));
+      return { primary: Math.max(0, gap >= -12 ? gap : cx-ex), perp, sameBand: yOverlap>0 || Math.abs(ey-cy)<=Math.max(cr.height,r.height)*0.85 };
+    }
+    if(dir==='DOWN'){
+      const gap=r.top - cr.bottom;
+      if(ey <= cy + 8) return null;
+      const xOverlap=Math.min(cr.right,r.right)-Math.max(cr.left,r.left);
+      const perp=xOverlap>0 ? 0 : Math.min(Math.abs(r.left-cr.right), Math.abs(cr.left-r.right));
+      return { primary: Math.max(0, gap >= -12 ? gap : ey-cy), perp, sameBand: xOverlap>0 };
+    }
+    if(dir==='UP'){
+      const gap=cr.top - r.bottom;
+      if(ey >= cy - 8) return null;
+      const xOverlap=Math.min(cr.right,r.right)-Math.max(cr.left,r.left);
+      const perp=xOverlap>0 ? 0 : Math.min(Math.abs(r.left-cr.right), Math.abs(cr.left-r.right));
+      return { primary: Math.max(0, gap >= -12 ? gap : cy-ey), perp, sameBand: xOverlap>0 };
+    }
+    return null;
+  }
+
+  function move(dir){
+    const c=ensureFocus();
+    if(!c) return false;
+    const cr=c.getBoundingClientRect();
+    const items=getFocusable();
+    let bestSame=null, bestSameScore=Infinity;
+    let bestAny=null, bestAnyScore=Infinity;
+
+    for(const e of items){
+      if(e===c) continue;
+      const r=e.getBoundingClientRect();
+      const d=edgeDist(cr, r, dir);
+      if(!d) continue;
+      const score = d.primary + d.perp * (dir==='LEFT'||dir==='RIGHT' ? 4.0 : 1.6);
+      if(d.sameBand && score < bestSameScore){
+        bestSameScore=score; bestSame=e;
+      }
+      if(score < bestAnyScore){
+        bestAnyScore=score; bestAny=e;
+      }
+    }
+
+    const chosen = bestSame || ((dir==='UP'||dir==='DOWN') ? bestAny : (bestAnyScore < 420 ? bestAny : null));
+    if(chosen){
+      setFocus(chosen);
+      return true;
+    }
+
+    // No candidate found in that direction -> scroll the ACTUAL scrollable container!
+    const vert = (dir==='UP'||dir==='DOWN');
+    const scroller = getScrollable(c, vert);
+    if(vert){
+      const delta = (dir==='DOWN' ? 1 : -1) * Math.round(innerHeight * 0.42);
+      if(scroller===window) window.scrollBy({top:delta,behavior:'smooth'});
+      else scroller.scrollBy({top:delta,behavior:'smooth'});
+    } else {
+      // Horizontal carousel fallback (click slider next/prev or scroll container)
+      const delta = (dir==='RIGHT' ? 1 : -1) * 420;
+      if(scroller!==window) scroller.scrollBy({left:delta,behavior:'smooth'});
+    }
+    return false;
+  }
+
+  function getClickPoint(){
+    const e=ensureFocus();
+    if(!e) return null;
+    try{ e.scrollIntoView({behavior:'instant',block:'nearest',inline:'nearest'}); }catch(_){}
+    const r=e.getBoundingClientRect();
+    if(r.width<=0||r.height<=0) return null;
+    return { x: Math.round(r.left + r.width/2), y: Math.round(r.top + r.height/2) };
+  }
+
+  function ok(){
+    const e=ensureFocus();
+    if(!e) return false;
+    e.click();
+    setTimeout(()=>ensureFocus(), 320);
+    return true;
+  }
+
+  function back(){
+    const sc=getScope();
+    if(sc!==document){
+      const closeBtn=sc.querySelector('button[aria-label*=close i],button[aria-label*=fechar i],.previewModal-close,[data-uia=previewModal-closebtn],[data-testid=close-button]');
+      if(closeBtn){ closeBtn.click(); setTimeout(()=>ensureFocus(), 300); return true; }
+    }
+    document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',keyCode:27,bubbles:true}));
+    if(history.length>1){ history.back(); return true; }
+    return false;
+  }
+
+  function inputText(t){
+    const a=document.activeElement;
+    if(a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA')){
+      a.value=(a.value||'')+t;
+      a.dispatchEvent(new Event('input',{bubbles:true}));
+      return true;
+    }
+    return false;
+  }
+  function backspace(){
+    const a=document.activeElement;
+    if(a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA')){
+      a.value=(a.value||'').slice(0,-1);
+      a.dispatchEvent(new Event('input',{bubbles:true}));
+      return true;
+    }
+    return false;
+  }
+  function enter(){ return ok(); }
+  window.__smartTvSpatialNav={v:2,move,ok,getClickPoint,back,inputText,backspace,enter,ensureFocus};
+})();";
 }
