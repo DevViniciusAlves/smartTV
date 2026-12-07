@@ -50,84 +50,104 @@ public partial class HudOverlayWindow : Window
 
     public void ShowVolume(int volume, bool muted)
     {
-        Dispatcher.Invoke(() =>
+        Dispatcher.BeginInvoke(() =>
         {
-            int clamped = Math.Clamp(volume, 0, 100);
-            VolumeValueText.Text = muted ? "0" : clamped.ToString();
-            VolumeIconText.Text = muted || clamped == 0 ? "🔇" : (clamped < 35 ? "🔈" : (clamped < 70 ? "🔉" : "🔊"));
-            VolumeFillBar.Height = muted ? 0 : (180.0 * clamped / 100.0);
-            VolumeFillBar.Background = muted
-                ? new SolidColorBrush(Color.FromRgb(239, 68, 68))
-                : new SolidColorBrush(Color.FromRgb(56, 189, 248));
+            try
+            {
+                int clamped = Math.Clamp(volume, 0, 100);
+                VolumeValueText.Text = muted ? "0" : clamped.ToString();
+                VolumeIconText.Text = muted || clamped == 0 ? "🔇" : (clamped < 35 ? "🔈" : (clamped < 70 ? "🔉" : "🔊"));
+                VolumeFillBar.Height = muted ? 0 : (180.0 * clamped / 100.0);
+                VolumeFillBar.Background = muted
+                    ? new SolidColorBrush(Color.FromRgb(239, 68, 68))
+                    : new SolidColorBrush(Color.FromRgb(56, 189, 248));
 
-            VolumeOsd.Visibility = Visibility.Visible;
-            _volumeTimer.Stop();
-            _volumeTimer.Start();
+                VolumeOsd.Visibility = Visibility.Visible;
+                _volumeTimer.Stop();
+                _volumeTimer.Start();
+            }
+            catch { }
         });
     }
 
     public void ShowToast(string message, string kind = "info")
     {
-        Dispatcher.Invoke(() =>
+        Dispatcher.BeginInvoke(() =>
         {
-            ToastText.Text = message;
-            Color accent = kind switch
+            try
             {
-                "success" => Color.FromRgb(34, 197, 94),
-                "warning" => Color.FromRgb(245, 158, 11),
-                "error" => Color.FromRgb(239, 68, 68),
-                _ => Color.FromRgb(56, 189, 248)
-            };
-            var brush = new SolidColorBrush(accent);
-            ToastDot.Fill = brush;
-            ToastBanner.BorderBrush = brush;
+                ToastText.Text = message;
+                Color accent = kind switch
+                {
+                    "success" => Color.FromRgb(34, 197, 94),
+                    "warning" => Color.FromRgb(245, 158, 11),
+                    "error" => Color.FromRgb(239, 68, 68),
+                    _ => Color.FromRgb(56, 189, 248)
+                };
+                var brush = new SolidColorBrush(accent);
+                ToastDot.Fill = brush;
+                ToastBanner.BorderBrush = brush;
 
-            ToastBanner.Visibility = Visibility.Visible;
-            _toastTimer.Stop();
-            _toastTimer.Start();
+                ToastBanner.Visibility = Visibility.Visible;
+                _toastTimer.Stop();
+                _toastTimer.Start();
+            }
+            catch { }
         });
     }
 
     public void ShowTransition(string title, string subtitle = "")
     {
-        Dispatcher.Invoke(() =>
+        Dispatcher.BeginInvoke(() =>
         {
-            TransitionTitleText.Text = title;
-            TransitionSubtitleText.Text = subtitle;
-            TransitionSubtitleText.Visibility = string.IsNullOrWhiteSpace(subtitle)
-                ? Visibility.Collapsed
-                : Visibility.Visible;
-            TransitionOverlay.Visibility = Visibility.Visible;
+            try
+            {
+                TransitionTitleText.Text = title;
+                TransitionSubtitleText.Text = subtitle;
+                TransitionSubtitleText.Visibility = string.IsNullOrWhiteSpace(subtitle)
+                    ? Visibility.Collapsed
+                    : Visibility.Visible;
+                TransitionOverlay.Visibility = Visibility.Visible;
+            }
+            catch { }
         });
     }
 
     public void HideTransition()
     {
-        Dispatcher.Invoke(() =>
+        Dispatcher.BeginInvoke(() =>
         {
-            TransitionOverlay.Visibility = Visibility.Collapsed;
+            try
+            {
+                TransitionOverlay.Visibility = Visibility.Collapsed;
+            }
+            catch { }
         });
     }
 
     public void ToggleQuickMenu(string? streamName = null)
     {
-        Dispatcher.Invoke(() =>
+        Dispatcher.BeginInvoke(() =>
         {
-            if (QuickMenuBar.Visibility == Visibility.Visible)
+            try
             {
-                QuickMenuBar.Visibility = Visibility.Collapsed;
-                _quickMenuTimer.Stop();
-                Owner?.Activate();
-                QuickMenuAction?.Invoke("CLOSE");
+                if (QuickMenuBar.Visibility == Visibility.Visible)
+                {
+                    QuickMenuBar.Visibility = Visibility.Collapsed;
+                    _quickMenuTimer.Stop();
+                    Owner?.Activate();
+                    QuickMenuAction?.Invoke("CLOSE");
+                }
+                else
+                {
+                    QuickMenuHintText.Text = string.IsNullOrWhiteSpace(streamName)
+                        ? "MENU RÁPIDO"
+                        : streamName.ToUpperInvariant();
+                    QuickMenuBar.Visibility = Visibility.Visible;
+                    _quickMenuTimer.Stop();
+                }
             }
-            else
-            {
-                QuickMenuHintText.Text = string.IsNullOrWhiteSpace(streamName)
-                    ? "MENU RÁPIDO"
-                    : streamName.ToUpperInvariant();
-                QuickMenuBar.Visibility = Visibility.Visible;
-                _quickMenuTimer.Stop();
-            }
+            catch { }
         });
     }
 

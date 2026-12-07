@@ -385,7 +385,17 @@ public partial class MainWindow : Window
             _hud.ShowToast(msg, kind);
         });
 
-        _relayClient.CommandReceived += (_, args) => Dispatcher.InvokeAsync(() => HandleRemoteCommandAsync(args));
+        _relayClient.CommandReceived += (_, args) => Dispatcher.BeginInvoke(async () =>
+        {
+            try
+            {
+                await HandleRemoteCommandAsync(args);
+            }
+            catch
+            {
+                // Never crash UI on transient remote command error
+            }
+        });
 
         _volumeService.VolumeChanged += (vol, muted) => Dispatcher.Invoke(() =>
         {
@@ -641,6 +651,57 @@ public partial class MainWindow : Window
                 OpenUpdatesModal();
                 await RunCheckUpdatesAsync();
                 return;
+            case "SHUTDOWN_PC":
+                int seconds = args.GetPayloadInt("seconds") ?? 1800;
+                string label = args.GetPayloadString("label") ?? $"{seconds / 60} min";
+                try
+                {
+                    // Cancel any previous timer first so the new timer applies cleanly
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = "shutdown.exe",
+                        Arguments = "-a",
+                        CreateNoWindow = true,
+                        UseShellExecute = false
+                    })?.WaitForExit(1500);
+
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = "shutdown.exe",
+                        Arguments = $"-s -t {Math.Max(0, seconds)}",
+                        CreateNoWindow = true,
+                        UseShellExecute = false
+                    });
+
+                    string msg = seconds <= 0
+                        ? "Desligando o PC agora..."
+                        : $"PC programado para desligar em {label}";
+                    _hud.ShowToast(msg, "warning");
+                    _ = _relayClient.SendFeedbackAsync("info", msg);
+                }
+                catch (Exception ex)
+                {
+                    _hud.ShowToast($"Erro ao agendar desligamento: {ex.Message}", "error");
+                }
+                return;
+            case "CANCEL_SHUTDOWN":
+                try
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = "shutdown.exe",
+                        Arguments = "-a",
+                        CreateNoWindow = true,
+                        UseShellExecute = false
+                    });
+                    _hud.ShowToast("Desligamento do PC cancelado!", "success");
+                    _ = _relayClient.SendFeedbackAsync("success", "Desligamento do PC cancelado!");
+                }
+                catch (Exception ex)
+                {
+                    _hud.ShowToast($"Erro ao cancelar desligamento: {ex.Message}", "error");
+                }
+                return;
             case "EXIT_APP":
                 await ShutdownGracefullyAsync();
                 return;
@@ -880,6 +941,7 @@ public partial class MainWindow : Window
         TxtVolumeStep.Text = _storage.Settings.VolumeStep.ToString();
         TxtMonitorIndex.Text = _storage.Settings.MonitorIndex.ToString();
         ChkAutoLock.IsChecked = _storage.Settings.AutoLockInputOnRemote;
+        ChkStartWithWindows.IsChecked = _storage.Settings.StartWithWindows;
         SettingsModal.Visibility = Visibility.Visible;
     }
 
@@ -991,6 +1053,8 @@ public partial class MainWindow : Window
             _storage.Settings.MonitorIndex = Math.Max(0, mon);
         }
         _storage.Settings.AutoLockInputOnRemote = ChkAutoLock.IsChecked == true;
+        _storage.Settings.StartWithWindows = ChkStartWithWindows.IsChecked == true;
+        TrayStartupService.ApplyStartupRegistration(_storage.Settings.StartWithWindows);
         _storage.SaveSettings();
 
         await Task.Delay(450);

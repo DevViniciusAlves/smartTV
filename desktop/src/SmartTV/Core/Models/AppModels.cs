@@ -64,7 +64,7 @@ public sealed class AppSettings
     public string RemoteWebBaseUrl { get; set; } = "https://smartvv.vercel.app";
     public bool AutoLockInputOnRemote { get; set; } = true;
     public int VolumeStep { get; set; } = 5;
-    public bool StartWithWindows { get; set; } = false;
+    public bool StartWithWindows { get; set; } = true;
     public int MonitorIndex { get; set; } = 0;
     public bool AutoCheckUpdates { get; set; } = true;
     public string TvName { get; set; } = Environment.MachineName;

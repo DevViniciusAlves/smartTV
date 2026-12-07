@@ -322,10 +322,16 @@
                     </Grid>
 
                     <CheckBox x:Name="ChkAutoLock"
-                              Content="Bloquear teclado e mouse automaticamente quando o controle conectar"
+                              Content="Alternar automaticamente entre Controle e Mouse/Teclado"
                               Foreground="{StaticResource TextPrimaryBrush}"
                               FontSize="15"
-                              Margin="0,6,0,20"/>
+                              Margin="0,6,0,10"/>
+
+                    <CheckBox x:Name="ChkStartWithWindows"
+                              Content="Iniciar com o Windows em segundo plano (bandeja do sistema)"
+                              Foreground="{StaticResource TextPrimaryBrush}"
+                              FontSize="15"
+                              Margin="0,0,0,20"/>
 
                     <DockPanel>
                         <Button Content="Limpar Cache dos Streamings" Style="{StaticResource TopBarButtonStyle}" Click="BtnClearCache_Click"/>

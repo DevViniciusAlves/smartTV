@@ -22,7 +22,7 @@ export interface WsClientCallbacks {
   onError: (message: string) => void;
 }
 
-const BACKOFF_MS = [1000, 2000, 4000, 8000];
+const BACKOFF_MS = [200, 600, 1500, 3000];
 const WAKING_THRESHOLD_MS = 3500;
 
 export class RemoteWsClient {
@@ -41,6 +41,26 @@ export class RemoteWsClient {
 
   constructor(callbacks: WsClientCallbacks) {
     this.callbacks = callbacks;
+
+    if (typeof window !== "undefined") {
+      const handleInstantResume = () => {
+        if (this.manuallyClosed || !this.pairing) return;
+        if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+          if (this.reconnectTimer) {
+            clearTimeout(this.reconnectTimer);
+            this.reconnectTimer = null;
+          }
+          this.reconnectAttempt = 0;
+          this.openSocket(true);
+        }
+      };
+
+      document.addEventListener("visibilitychange", handleInstantResume);
+      window.addEventListener("focus", handleInstantResume);
+      window.addEventListener("pageshow", handleInstantResume);
+      window.addEventListener("online", handleInstantResume);
+    }
   }
 
   public getStatus(): ConnectionStatus {

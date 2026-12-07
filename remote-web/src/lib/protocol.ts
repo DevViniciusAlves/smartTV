@@ -75,6 +75,8 @@ export type RemoteAction =
   | "TOGGLE_INPUT_LOCK"
   | "TOGGLE_FULLSCREEN"
   | "MINIMIZE_WINDOW"
+  | "SHUTDOWN_PC"
+  | "CANCEL_SHUTDOWN"
   | "CHECK_UPDATES"
   | "EXIT_APP";
 

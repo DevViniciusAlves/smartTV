@@ -19,6 +19,81 @@ function vibrate(ms = 12): void {
   }
 }
 
+function StreamBrandLogo({ id }: { id: StreamApp["id"] }) {
+  switch (id) {
+    case "youtube":
+      return (
+        <div className="flex flex-col items-center justify-center">
+          <svg viewBox="0 0 28 20" className="h-4 w-6">
+            <rect width="28" height="20" rx="5" fill="#FF0000" />
+            <polygon points="11,6 19,10 11,14" fill="#FFFFFF" />
+          </svg>
+          <span className="mt-0.5 text-[9px] font-bold tracking-tight text-zinc-900">
+            YouTube
+          </span>
+        </div>
+      );
+    case "netflix":
+      return (
+        <span className="text-[11px] font-black tracking-tighter text-[#E50914]">
+          NETFLIX
+        </span>
+      );
+    case "prime":
+      return (
+        <div className="flex flex-col items-center justify-center leading-none">
+          <span className="text-[10px] font-extrabold text-white">prime</span>
+          <svg viewBox="0 0 40 10" className="mt-0.5 h-2 w-8">
+            <path
+              d="M 4 2 Q 20 10 36 2"
+              fill="none"
+              stroke="#FFFFFF"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+            />
+          </svg>
+        </div>
+      );
+    case "disney":
+      return (
+        <div className="flex flex-col items-center justify-center leading-none">
+          <svg viewBox="0 0 44 10" className="h-2 w-9">
+            <path
+              d="M 4 8 Q 22 -2 40 6"
+              fill="none"
+              stroke="#7DD3FC"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+          </svg>
+          <span className="text-[11px] font-bold text-white">Disney+</span>
+        </div>
+      );
+    case "max":
+    default:
+      return (
+        <span className="text-[14px] font-black tracking-tight text-white">
+          max
+        </span>
+      );
+  }
+}
+
+function getTileBg(id: StreamApp["id"]): string {
+  switch (id) {
+    case "youtube":
+    case "netflix":
+      return "bg-white";
+    case "prime":
+      return "bg-[#00A8E1]";
+    case "disney":
+      return "bg-gradient-to-br from-[#0A1D56] to-[#113CCF]";
+    case "max":
+    default:
+      return "bg-gradient-to-br from-[#00114D] to-[#002BE7]";
+  }
+}
+
 export function StreamShortcuts({
   activeStream,
   onOpenStream,
@@ -28,7 +103,7 @@ export function StreamShortcuts({
 
   return (
     <section aria-label="Atalhos de Streaming" className="select-none">
-      <div className="mb-2 flex items-center justify-between px-1">
+      <div className="mb-1.5 flex items-center justify-between px-1">
         <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
           Streamings
         </span>
@@ -40,55 +115,31 @@ export function StreamShortcuts({
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-1.5">
-        {STREAMS.map((stream, index) => {
+      <div className="grid grid-cols-5 gap-1.5">
+        {STREAMS.map((stream) => {
           const isActive = activeStream === stream.id;
-          const isFullWidth = index === 0; // YouTube (Modo TV) destaque no topo
 
           return (
             <button
               key={stream.id}
               type="button"
               disabled={disabled}
+              aria-label={stream.name}
               onClick={() => {
                 if (disabled) return;
                 vibrate(14);
                 setPendingStream(stream);
               }}
               style={{
-                borderColor: isActive ? stream.accentColor : undefined,
                 boxShadow: isActive
-                  ? `0 0 18px ${stream.accentColor}40, inset 0 1px 0 rgba(255,255,255,0.12)`
+                  ? `0 0 0 2px #FFFFFF, 0 0 16px ${stream.accentColor}90`
                   : undefined,
               }}
-              className={`group relative flex items-center justify-between overflow-hidden rounded-xl border px-3 py-1.5 text-left transition active:scale-[0.97] disabled:opacity-40 ${
-                isFullWidth ? "col-span-2" : ""
-              } ${
-                isActive
-                  ? "bg-remote-elevated text-white"
-                  : "bg-remote-surface border-remote-border text-zinc-200 hover:border-zinc-700 shadow-tactile"
-              }`}
+              className={`relative flex h-12 items-center justify-center overflow-hidden rounded-xl border border-white/15 px-1 transition active:scale-95 disabled:opacity-40 ${getTileBg(
+                stream.id
+              )}`}
             >
-              <div className="flex items-center gap-2 min-w-0">
-                <span
-                  className="h-2.5 w-2.5 shrink-0 rounded-full shadow-sm"
-                  style={{ backgroundColor: stream.accentColor }}
-                />
-                <div className="min-w-0">
-                  <div className="truncate text-xs font-semibold leading-tight">
-                    {stream.name}
-                  </div>
-                </div>
-              </div>
-
-              {isActive && (
-                <span
-                  className="ml-2 shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white"
-                  style={{ backgroundColor: stream.accentColor }}
-                >
-                  Ativo
-                </span>
-              )}
+              <StreamBrandLogo id={stream.id} />
             </button>
           );
         })}

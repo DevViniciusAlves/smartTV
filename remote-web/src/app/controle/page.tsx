@@ -251,6 +251,18 @@ function ControleContent() {
           setSettingsUrlInput(relayUrl);
           setSettingsOpen(true);
         }}
+        onShutdownPc={(seconds, label) => {
+          sendAction("SHUTDOWN_PC", { seconds, label });
+          showToast(
+            seconds === 0
+              ? "Desligando PC agora..."
+              : `PC agendado para desligar em ${label}`
+          );
+        }}
+        onCancelShutdown={() => {
+          sendAction("CANCEL_SHUTDOWN");
+          showToast("Desligamento do PC cancelado!");
+        }}
       />
 
       {/* Toast Feedback */}

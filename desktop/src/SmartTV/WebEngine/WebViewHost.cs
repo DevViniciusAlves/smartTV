@@ -85,17 +85,24 @@ public sealed class WebViewHost : UserControl, IDisposable
                 }
             };
 
-            core.NavigationCompleted += (_, args) =>
+        core.NavigationCompleted += async (_, args) =>
+        {
+            if (args.IsSuccess)
             {
-                if (args.IsSuccess)
+                try
                 {
-                    NavigationCompleted?.Invoke(core.Source ?? string.Empty);
+                    await core.ExecuteScriptAsync(LoadScript("spatial-nav.js", FallbackSpatialNavJs));
+                    await core.ExecuteScriptAsync(LoadScript("player-hooks.js", FallbackPlayerHooksJs));
+                    await core.ExecuteScriptAsync(LoadScript("tv-polish.js", FallbackTvPolishJs));
                 }
-                else
-                {
-                    NavigationError?.Invoke($"Erro de navegação ({args.WebErrorStatus})");
-                }
-            };
+                catch { }
+                NavigationCompleted?.Invoke(core.Source ?? string.Empty);
+            }
+            else
+            {
+                NavigationError?.Invoke($"Erro de navegação ({args.WebErrorStatus})");
+            }
+        };
 
             core.WebMessageReceived += (_, args) =>
             {
@@ -199,10 +206,18 @@ public sealed class WebViewHost : UserControl, IDisposable
     {
         if (!_isInitialized || _webView.CoreWebView2 == null) return;
 
-        bool isYoutubeTv = CurrentStream?.UseTvUserAgent == true;
+        string currentUrl = _webView.CoreWebView2.Source ?? string.Empty;
+        bool isYoutubeTv = CurrentStream?.UseTvUserAgent == true
+            && currentUrl.Contains("/tv", StringComparison.OrdinalIgnoreCase);
 
         try
         {
+            _webView.Focus();
+            if (!isYoutubeTv)
+            {
+                await ExecAsync($"if(!window.__smartTvSpatialNav){{{FallbackSpatialNavJs}}}");
+            }
+
             switch (action.ToUpperInvariant())
             {
                 case "UP":
@@ -224,9 +239,8 @@ public sealed class WebViewHost : UserControl, IDisposable
                 case "OK":
                 case "KEY_ENTER":
                     if (isYoutubeTv) await DispatchCdpKeyAsync("Enter", 13);
-                    else await ExecAsync(action == "KEY_ENTER"
-                        ? "window.__smartTvSpatialNav && window.__smartTvSpatialNav.enter();"
-                        : "window.__smartTvSpatialNav && window.__smartTvSpatialNav.ok();");
+                    else if (action == "KEY_ENTER") await DispatchCdpKeyAsync("Enter", 13);
+                    else await ExecAsync("window.__smartTvSpatialNav && window.__smartTvSpatialNav.ok();");
                     break;
                 case "BACK":
                     if (isYoutubeTv) await DispatchCdpKeyAsync("Escape", 27);
@@ -247,13 +261,12 @@ public sealed class WebViewHost : UserControl, IDisposable
                 case "TEXT_INPUT":
                     if (!string.IsNullOrEmpty(payload))
                     {
-                        string escaped = JsonSerializer.Serialize(payload);
-                        await ExecAsync($"window.__smartTvSpatialNav && window.__smartTvSpatialNav.inputText({escaped});");
+                        string textJson = JsonSerializer.Serialize(new { text = payload });
+                        await _webView.CoreWebView2.CallDevToolsProtocolMethodAsync("Input.insertText", textJson);
                     }
                     break;
                 case "KEY_BACKSPACE":
-                    if (isYoutubeTv) await DispatchCdpKeyAsync("Backspace", 8);
-                    else await ExecAsync("window.__smartTvSpatialNav && window.__smartTvSpatialNav.backspace();");
+                    await DispatchCdpKeyAsync("Backspace", 8);
                     break;
             }
         }
@@ -270,7 +283,7 @@ public sealed class WebViewHost : UserControl, IDisposable
 
         string downJson = JsonSerializer.Serialize(new
         {
-            type = "rawKeyDown",
+            type = "keyDown",
             key,
             code = key == " " ? "Space" : key,
             windowsVirtualKeyCode = keyCode,
@@ -326,5 +339,5 @@ public sealed class WebViewHost : UserControl, IDisposable
 (function(){if(window.__smartTvPlayer)return;function fv(){const vs=Array.from(document.querySelectorAll('video'));if(!vs.length)return null;return vs.sort((a,b)=>((!b.paused?1e6:0)+b.clientWidth*b.clientHeight)-((!a.paused?1e6:0)+a.clientWidth*a.clientHeight))[0];}function playPause(){const v=fv();if(v){if(v.paused)v.play().catch(()=>{});else v.pause();return true;}document.dispatchEvent(new KeyboardEvent('keydown',{key:' ',code:'Space',keyCode:32,bubbles:true}));return true;}function seek(d){const v=fv();if(v&&Number.isFinite(v.currentTime)){v.currentTime=Math.max(0,Math.min(Number.isFinite(v.duration)?v.duration:Infinity,v.currentTime+d));return true;}return false;}window.__smartTvPlayer={playPause,rewind:()=>seek(-10),forward:()=>seek(10)};})();";
 
     private const string FallbackSpatialNavJs = @"
-(function(){if(window.__smartTvSpatialNav)return;const FC='smarttv-dpad-focus',SID='smarttv-spatial-nav-style';let cur=null;function inj(){if(document.getElementById(SID))return;const s=document.createElement('style');s.id=SID;s.textContent='.'+FC+'{outline:4px solid #38BDF8!important;outline-offset:4px!important;box-shadow:0 0 0 6px rgba(56,189,248,.35),0 0 28px rgba(56,189,248,.65)!important;border-radius:10px!important;z-index:99999!important;}';(document.head||document.documentElement).appendChild(s);}function vis(e){if(!e||!e.isConnected)return false;const st=getComputedStyle(e);if(st.display==='none'||st.visibility==='hidden'||parseFloat(st.opacity)===0)return false;const r=e.getBoundingClientRect();return r.width>=16&&r.height>=16;}function all(){return Array.from(document.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]):not([type=hidden]),textarea:not([disabled]),[role=button],[role=link],[tabindex]:not([tabindex=""-1""])')).filter(vis);}function setF(e){if(!e)return;if(cur&&cur!==e)cur.classList.remove(FC);cur=e;inj();cur.classList.add(FC);try{cur.focus({preventScroll:true});}catch(_){}try{cur.scrollIntoView({behavior:'smooth',block:'center',inline:'center'});}catch(_){}}function ensure(){if(cur&&vis(cur))return cur;const c=all();if(!c.length)return null;setF(c[0]);return c[0];}function move(dir){const c=ensure();if(!c)return false;const cr=c.getBoundingClientRect(),cx=cr.left+cr.width/2,cy=cr.top+cr.height/2;let best=null,bs=Infinity;for(const e of all()){if(e===c)continue;const r=e.getBoundingClientRect(),dx=r.left+r.width/2-cx,dy=r.top+r.height/2-cy;let p=0,s=0;if(dir==='UP'){if(dy>=-8)continue;p=-dy;s=Math.abs(dx);}else if(dir==='DOWN'){if(dy<=8)continue;p=dy;s=Math.abs(dx);}else if(dir==='LEFT'){if(dx>=-8)continue;p=-dx;s=Math.abs(dy);}else if(dir==='RIGHT'){if(dx<=8)continue;p=dx;s=Math.abs(dy);}const sc=p+s*2.4;if(sc<bs){bs=sc;best=e;}}if(best){setF(best);return true;}if(dir==='DOWN')window.scrollBy({top:innerHeight*0.55,behavior:'smooth'});if(dir==='UP')window.scrollBy({top:-innerHeight*0.55,behavior:'smooth'});return false;}function ok(){const e=ensure();if(!e)return false;e.click();return true;}function back(){document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',keyCode:27,bubbles:true}));if(history.length>1){history.back();return true;}return false;}function inputText(t){const a=document.activeElement;if(a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA')){a.value=(a.value||'')+t;a.dispatchEvent(new Event('input',{bubbles:true}));return true;}return false;}function backspace(){const a=document.activeElement;if(a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA')){a.value=(a.value||'').slice(0,-1);a.dispatchEvent(new Event('input',{bubbles:true}));return true;}return false;}function enter(){return ok();}window.__smartTvSpatialNav={move,ok,back,inputText,backspace,enter,ensureFocus:ensure};})();";
+(function(){if(window.__smartTvSpatialNav)return;const FC='smarttv-dpad-focus',SID='smarttv-spatial-nav-style';let cur=null;function inj(){if(document.getElementById(SID))return;const s=document.createElement('style');s.id=SID;s.textContent='.'+FC+'{outline:3.5px solid #38BDF8!important;outline-offset:3px!important;box-shadow:0 0 0 6px rgba(56,189,248,.4),0 0 26px rgba(56,189,248,.75)!important;border-radius:10px!important;z-index:99999!important;}';(document.head||document.documentElement).appendChild(s);}function vis(e){if(!e||!e.isConnected)return false;const st=getComputedStyle(e);if(st.display==='none'||st.visibility==='hidden'||parseFloat(st.opacity)===0||st.pointerEvents==='none')return false;const r=e.getBoundingClientRect();return r.width>=20&&r.height>=20&&r.bottom>=-120&&r.top<=innerHeight+200&&r.right>0&&r.left<innerWidth;}function scope(){const ms=Array.from(document.querySelectorAll('[role=dialog],[aria-modal=true],.previewModal--container,.detail-modal,[class*=Modal][class*=open]')).filter(m=>{const st=getComputedStyle(m);if(st.display==='none'||st.visibility==='hidden'||parseFloat(st.opacity)===0)return false;const r=m.getBoundingClientRect();return r.width>200&&r.height>150;});return ms.length?ms[ms.length-1]:document;}function all(){const sc=scope();return Array.from(sc.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]):not([type=hidden]),textarea:not([disabled]),[role=button],[role=link],[tabindex]:not([tabindex=""-1""])')).filter(vis);}function setF(e){if(!e)return;if(cur&&cur!==e)cur.classList.remove(FC);cur=e;inj();cur.classList.add(FC);try{cur.focus({preventScroll:true});}catch(_){}try{cur.scrollIntoView({behavior:'smooth',block:'nearest',inline:'nearest'});}catch(_){}}function ensure(){const sc=scope();if(cur&&vis(cur)&&(sc===document||sc.contains(cur)))return cur;const c=all();if(!c.length)return null;const pri=c.find(e=>/assistir|play|reproduzir|continuar/i.test((e.innerText||e.getAttribute('aria-label')||'')));setF(pri||c[0]);return pri||c[0];}function move(dir){const c=ensure();if(!c)return false;const cr=c.getBoundingClientRect(),cx=cr.left+cr.width/2,cy=cr.top+cr.height/2;let best=null,bs=Infinity;for(const e of all()){if(e===c)continue;const r=e.getBoundingClientRect(),dx=r.left+r.width/2-cx,dy=r.top+r.height/2-cy;let p=0,s=0;if(dir==='UP'){if(dy>=-10)continue;p=-dy;s=Math.abs(dx);}else if(dir==='DOWN'){if(dy<=10)continue;p=dy;s=Math.abs(dx);}else if(dir==='LEFT'){if(dx>=-10||Math.abs(dy)>Math.max(cr.height,r.height)*1.6)continue;p=-dx;s=Math.abs(dy);}else if(dir==='RIGHT'){if(dx<=10||Math.abs(dy)>Math.max(cr.height,r.height)*1.6)continue;p=dx;s=Math.abs(dy);}const sc=p+s*4.0;if(sc<bs){bs=sc;best=e;}}if(best){setF(best);return true;}const scRoot=scope();if(scRoot===document){if(dir==='DOWN')window.scrollBy({top:innerHeight*0.35,behavior:'smooth'});if(dir==='UP')window.scrollBy({top:-innerHeight*0.35,behavior:'smooth'});}else{if(dir==='DOWN')scRoot.scrollBy({top:220,behavior:'smooth'});if(dir==='UP')scRoot.scrollBy({top:-220,behavior:'smooth'});}return false;}function ok(){const e=ensure();if(!e)return false;e.click();setTimeout(()=>ensure(),350);return true;}function back(){const sc=scope();if(sc!==document){const closeBtn=sc.querySelector('button[aria-label*=close i],button[aria-label*=fechar i],.previewModal-close,[data-uia=previewModal-closebtn]');if(closeBtn){closeBtn.click();setTimeout(()=>ensure(),300);return true;}}document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',keyCode:27,bubbles:true}));if(history.length>1){history.back();return true;}return false;}function inputText(t){const a=document.activeElement;if(a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA')){a.value=(a.value||'')+t;a.dispatchEvent(new Event('input',{bubbles:true}));return true;}return false;}function backspace(){const a=document.activeElement;if(a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA')){a.value=(a.value||'').slice(0,-1);a.dispatchEvent(new Event('input',{bubbles:true}));return true;}return false;}function enter(){return ok();}window.__smartTvSpatialNav={move,ok,back,inputText,backspace,enter,ensureFocus:ensure};})();";
 }

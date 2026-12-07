@@ -32,13 +32,38 @@ export function RemoteKeyboard({
 
   if (!open) return null;
 
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const next = e.target.value;
+    if (next.length > text.length && next.startsWith(text)) {
+      const added = next.slice(text.length);
+      onSendText(added);
+    } else if (next.length < text.length && text.startsWith(next)) {
+      const removedCount = text.length - next.length;
+      for (let i = 0; i < removedCount; i++) {
+        onBackspace();
+      }
+    } else {
+      // Fallback for paste/autocorrect replacing text
+      for (let i = 0; i < text.length; i++) {
+        onBackspace();
+      }
+      if (next.length > 0) {
+        onSendText(next);
+      }
+    }
+    setText(next);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Backspace" && text.length === 0) {
+      e.preventDefault();
+      onBackspace();
+    }
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!text) {
-      onEnter();
-      return;
-    }
-    onSendText(text);
+    onEnter();
     setText("");
   };
 
@@ -55,6 +80,9 @@ export function RemoteKeyboard({
           <div className="flex items-center gap-2 text-zinc-100">
             <Keyboard className="h-5 w-5 text-blue-400" />
             <h2 className="text-base font-semibold">Teclado da TV</h2>
+            <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
+              ● AO VIVO
+            </span>
           </div>
           <button
             type="button"
@@ -72,8 +100,9 @@ export function RemoteKeyboard({
               ref={inputRef}
               type="text"
               value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder="Digite busca, login ou senha..."
+              onChange={handleChange}
+              onKeyDown={handleKeyDown}
+              placeholder="Digite aqui — aparece ao vivo na TV..."
               autoComplete="off"
               autoCorrect="off"
               className="min-w-0 flex-1 rounded-xl bg-remote-bg border border-remote-border px-3.5 py-3 text-sm text-white placeholder:text-zinc-500 focus:border-blue-500 focus:outline-none"
@@ -82,8 +111,8 @@ export function RemoteKeyboard({
               type="submit"
               className="flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-500 active:scale-95 transition"
             >
-              <Send className="h-4 w-4" />
-              <span>Enviar</span>
+              <CornerDownLeft className="h-4 w-4" />
+              <span>Enter</span>
             </button>
           </div>
 

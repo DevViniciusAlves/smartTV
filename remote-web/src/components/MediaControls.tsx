@@ -115,24 +115,21 @@ export function MediaControls({
       </div>
 
       {/* Row 2: Vol -, Play/Pause, Vol + */}
-      <div className="grid grid-cols-3 gap-1.5">
+      <div className="grid grid-cols-3 gap-1.5 items-center">
         <button
           type="button"
           disabled={disabled}
-          onPointerDown={handleHold("VOL_DOWN")}
-          onPointerUp={stopRepeat}
-          onPointerLeave={stopRepeat}
-          onPointerCancel={stopRepeat}
-          className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-remote-elevated border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
+          onClick={handleTap("VOL_DOWN")}
+          className="flex h-11 items-center justify-center gap-1.5 rounded-xl bg-emerald-950/60 border border-emerald-500/45 text-sm font-semibold text-emerald-300 shadow-tactile hover:bg-emerald-950/80 active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
         >
-          <Volume1 className="h-3.5 w-3.5" />
+          <Volume1 className="h-4 w-4" />
           <span>Vol −</span>
         </button>
         <button
           type="button"
           disabled={disabled}
           onClick={handleTap("PLAY_PAUSE")}
-          className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-remote-elevated border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
+          className="flex h-11 items-center justify-center gap-1.5 rounded-xl bg-remote-elevated border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
         >
           <Play className="h-3.5 w-3.5 fill-current" />
           <span>Play</span>
@@ -140,13 +137,10 @@ export function MediaControls({
         <button
           type="button"
           disabled={disabled}
-          onPointerDown={handleHold("VOL_UP")}
-          onPointerUp={stopRepeat}
-          onPointerLeave={stopRepeat}
-          onPointerCancel={stopRepeat}
-          className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-remote-elevated border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
+          onClick={handleTap("VOL_UP")}
+          className="flex h-11 items-center justify-center gap-1.5 rounded-xl bg-emerald-950/60 border border-emerald-500/45 text-sm font-semibold text-emerald-300 shadow-tactile hover:bg-emerald-950/80 active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
         >
-          <Volume2 className="h-3.5 w-3.5" />
+          <Volume2 className="h-4 w-4" />
           <span>Vol +</span>
         </button>
       </div>

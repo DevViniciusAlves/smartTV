@@ -1,10 +1,39 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <rect width="512" height="512" rx="112" fill="#09090b"/>
-  <rect x="136" y="56" width="240" height="400" rx="56" fill="#18181b" stroke="#3f3f46" stroke-width="12"/>
-  <circle cx="256" cy="184" r="68" fill="#27272a" stroke="#52525b" stroke-width="8"/>
-  <circle cx="256" cy="184" r="28" fill="#3b82f6"/>
-  <circle cx="204" cy="304" r="18" fill="#52525b"/>
-  <circle cx="256" cy="304" r="18" fill="#52525b"/>
-  <circle cx="308" cy="304" r="18" fill="#52525b"/>
-  <rect x="192" y="360" width="128" height="24" rx="12" fill="#3f3f46"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="48%" stop-color="#1D4ED8"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+  </defs>
+  <!-- Circular Badge -->
+  <circle cx="256" cy="256" r="244" fill="url(#bg)"/>
+  <!-- TV Frame -->
+  <rect x="86" y="138" width="340" height="216" rx="14" fill="none" stroke="#FFFFFF" stroke-width="18"/>
+  <!-- TV Bottom Bezel -->
+  <rect x="80" y="340" width="352" height="18" rx="6" fill="#FFFFFF"/>
+  <!-- TV Stand Neck & Curved Base -->
+  <rect x="240" y="356" width="32" height="18" fill="#FFFFFF"/>
+  <path d="M 142 396 Q 256 362 370 396" fill="none" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round"/>
+  <!-- SMART TV Text -->
+  <text x="256" y="236" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI, Arial, sans-serif" font-size="60" letter-spacing="2">
+    <tspan font-weight="400">SMART</tspan><tspan font-weight="900">TV</tspan>
+  </text>
+  <!-- Bottom UI Row: Left arrow, 3 rings, Globe, 3 rings, Right arrow -->
+  <polygon points="122,292 134,284 134,300" fill="#FFFFFF"/>
+  <circle cx="156" cy="292" r="8" fill="none" stroke="#FFFFFF" stroke-width="4"/>
+  <circle cx="182" cy="292" r="8" fill="none" stroke="#FFFFFF" stroke-width="4"/>
+  <circle cx="208" cy="292" r="8" fill="none" stroke="#FFFFFF" stroke-width="4"/>
+  <!-- Central Globe -->
+  <g transform="translate(256, 292)" stroke="#FFFFFF" fill="none">
+    <circle r="22" stroke-width="4.5"/>
+    <ellipse rx="10" ry="22" stroke-width="3.5"/>
+    <line x1="-22" y1="0" x2="22" y2="0" stroke-width="3.5"/>
+    <path d="M -18 -10 Q 0 -4 18 -10" stroke-width="3"/>
+    <path d="M -18 10 Q 0 4 18 10" stroke-width="3"/>
+  </g>
+  <circle cx="304" cy="292" r="8" fill="none" stroke="#FFFFFF" stroke-width="4"/>
+  <circle cx="330" cy="292" r="8" fill="none" stroke="#FFFFFF" stroke-width="4"/>
+  <circle cx="356" cy="292" r="8" fill="none" stroke="#FFFFFF" stroke-width="4"/>
+  <polygon points="390,292 378,284 378,300" fill="#FFFFFF"/>
 </svg>

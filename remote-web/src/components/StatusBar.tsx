@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import {
   Volume2,
   VolumeX,
@@ -8,6 +8,9 @@ import {
   Settings,
   Tv,
   Lock,
+  Power,
+  Clock,
+  XCircle,
 } from "lucide-react";
 import { ConnectionStatus } from "@/lib/protocol";
 
@@ -19,6 +22,8 @@ interface StatusBarProps {
   inputLocked: boolean;
   onUnpair: () => void;
   onOpenSettings: () => void;
+  onShutdownPc?: (seconds: number, label: string) => void;
+  onCancelShutdown?: () => void;
 }
 
 function getStatusMeta(status: ConnectionStatus): {
@@ -76,8 +81,19 @@ export function StatusBar({
   inputLocked,
   onUnpair,
   onOpenSettings,
+  onShutdownPc,
+  onCancelShutdown,
 }: StatusBarProps) {
   const meta = getStatusMeta(status);
+  const [shutdownModalOpen, setShutdownModalOpen] = useState(false);
+  const [confirmNow, setConfirmNow] = useState(false);
+
+  const scheduleOptions = [
+    { label: "30 minutos", seconds: 1800, cmd: "shutdown -s -t 1800" },
+    { label: "1 hora", seconds: 3600, cmd: "shutdown -s -t 3600" },
+    { label: "2 horas", seconds: 7200, cmd: "shutdown -s -t 7200" },
+    { label: "4 horas", seconds: 14400, cmd: "shutdown -s -t 14400" },
+  ];
 
   return (
     <header className="w-full rounded-2xl bg-remote-surface border border-remote-border px-3.5 py-2.5 shadow-tactile">
@@ -123,6 +139,18 @@ export function StatusBar({
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
+            onClick={() => {
+              setConfirmNow(false);
+              setShutdownModalOpen(true);
+            }}
+            aria-label="Desligar PC"
+            className="flex h-9 items-center gap-1 rounded-xl bg-rose-950/50 border border-rose-500/35 px-2.5 text-[11px] font-semibold text-rose-300 hover:bg-rose-950/75 active:scale-95 transition"
+          >
+            <Power className="h-3.5 w-3.5" />
+            <span>Desligar PC</span>
+          </button>
+          <button
+            type="button"
             onClick={onOpenSettings}
             aria-label="Configurações do servidor"
             className="flex h-9 w-9 items-center justify-center rounded-xl bg-remote-elevated border border-remote-border text-zinc-400 hover:text-zinc-100 active:scale-95 transition"
@@ -141,6 +169,88 @@ export function StatusBar({
           </button>
         </div>
       </div>
+
+      {shutdownModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-5 backdrop-blur-sm"
+          onClick={() => setShutdownModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-xs rounded-2xl bg-remote-surface border border-remote-border p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2 text-rose-300">
+              <Power className="h-5 w-5" />
+              <h3 className="text-base font-semibold text-white">Desligar PC</h3>
+            </div>
+            <p className="mt-1 text-xs text-zinc-400">
+              Agende o desligamento do PC onde a SmartTV está rodando:
+            </p>
+
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              {scheduleOptions.map((opt) => (
+                <button
+                  key={opt.seconds}
+                  type="button"
+                  onClick={() => {
+                    onShutdownPc?.(opt.seconds, opt.label);
+                    setShutdownModalOpen(false);
+                  }}
+                  className="flex flex-col items-center justify-center gap-1 rounded-xl bg-remote-elevated border border-remote-border py-2.5 text-xs font-semibold text-zinc-100 hover:border-blue-500/50 active:scale-95 transition"
+                >
+                  <Clock className="h-4 w-4 text-blue-400" />
+                  <span>{opt.label}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-3 space-y-2">
+              {!confirmNow ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmNow(true)}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-rose-600/90 py-2.5 text-xs font-semibold text-white hover:bg-rose-500 active:scale-95 transition"
+                >
+                  <Power className="h-4 w-4" />
+                  <span>Desligar PC Agora</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onShutdownPc?.(0, "agora");
+                    setShutdownModalOpen(false);
+                  }}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-rose-600 py-2.5 text-xs font-bold text-white animate-pulse active:scale-95 transition"
+                >
+                  <Power className="h-4 w-4" />
+                  <span>Confirmar: Desligar Agora!</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  onCancelShutdown?.();
+                  setShutdownModalOpen(false);
+                }}
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600/20 border border-emerald-500/40 py-2.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-600/30 active:scale-95 transition"
+              >
+                <XCircle className="h-4 w-4" />
+                <span>Cancelar Desligamento</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShutdownModalOpen(false)}
+                className="w-full rounded-xl bg-remote-elevated border border-remote-border py-2 text-xs font-medium text-zinc-300 active:scale-95 transition"
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </header>
   );
 }
