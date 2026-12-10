@@ -110,6 +110,20 @@ export class RemoteWsClient {
     return this.sendRaw(msg);
   }
 
+  public wakePc(mac?: string): boolean {
+    if (!this.pairing || !this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      return false;
+    }
+    const msg: PhoneToRelayMessage = {
+      type: "WAKE_PC",
+      tvId: this.pairing.tvId,
+      phoneId: this.pairing.phoneId,
+      pairToken: this.pairing.pairToken,
+      ...(mac ? { mac } : {}),
+    };
+    return this.sendRaw(msg);
+  }
+
   public unpair(): void {
     if (this.pairing && this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.sendRaw({

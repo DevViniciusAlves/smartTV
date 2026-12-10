@@ -20,10 +20,12 @@ import {
   clearPairingData,
   getOrCreatePhoneId,
   getSavedRelayUrl,
+  getWakeMac,
   loadPairingData,
   PairingData,
   savePairingData,
   saveRelayUrl,
+  saveWakeMac,
 } from "@/lib/storage";
 import { RemoteWsClient } from "@/lib/wsClient";
 import { StatusBar } from "@/components/StatusBar";
@@ -87,6 +89,9 @@ function ControleContent() {
         setPairing(nextPairing);
         setWaitingApproval(false);
         setPairError(null);
+        if (state?.macAddress) {
+          saveWakeMac(state.macAddress);
+        }
         if (state) {
           setTvState((prev) => ({ ...prev, ...state, tvName }));
         } else {
@@ -105,6 +110,9 @@ function ControleContent() {
         setPairError(reason);
       },
       onTvState: (partial) => {
+        if (partial.macAddress) {
+          saveWakeMac(partial.macAddress);
+        }
         setTvState((prev) => ({ ...prev, ...partial }));
       },
       onTvFeedback: (_kind, message) => {
@@ -262,6 +270,14 @@ function ControleContent() {
         onCancelShutdown={() => {
           sendAction("CANCEL_SHUTDOWN");
           showToast("Desligamento do PC cancelado!");
+        }}
+        onWakePc={() => {
+          const sent = clientRef.current?.wakePc(getWakeMac() || undefined);
+          showToast(
+            sent
+              ? "Pacote mágico enviado! Aguardando o PC ligar..."
+              : "Sem conexão com o servidor. Tentando reconectar..."
+          );
         }}
       />
 

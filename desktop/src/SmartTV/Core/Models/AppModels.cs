@@ -1,4 +1,6 @@
 using System;
+using System.Linq;
+using System.Net.NetworkInformation;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -42,6 +44,41 @@ public sealed class TvStateSnapshot
 
     [JsonPropertyName("appVersion")]
     public string AppVersion { get; set; } = "1.0.0";
+
+    /// <summary>
+    /// MAC address of the primary wired network adapter, reported so the
+    /// relay can build Wake-on-LAN magic packets while the PC is offline.
+    /// </summary>
+    [JsonPropertyName("macAddress")]
+    public string MacAddress { get; set; } = GetPrimaryMacAddress();
+
+    private static string GetPrimaryMacAddress()
+    {
+        try
+        {
+            var adapters = NetworkInterface.GetAllNetworkInterfaces()
+                .Where(nic =>
+                    nic.OperationalStatus == OperationalStatus.Up &&
+                    nic.NetworkInterfaceType != NetworkInterfaceType.Loopback &&
+                    nic.GetPhysicalAddress().GetAddressBytes().Length == 6)
+                .OrderByDescending(nic => nic.NetworkInterfaceType == NetworkInterfaceType.Ethernet)
+                .ThenByDescending(nic => nic.NetworkInterfaceType == NetworkInterfaceType.Wireless80211)
+                .ToList();
+
+            var adapter = adapters.FirstOrDefault();
+            if (adapter is null)
+            {
+                return string.Empty;
+            }
+
+            var bytes = adapter.GetPhysicalAddress().GetAddressBytes();
+            return string.Join(":", bytes.Select(b => b.ToString("X2")));
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
 }
 
 /// <summary>

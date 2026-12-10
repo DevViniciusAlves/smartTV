@@ -1,6 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { AddressInfo } from "node:net";
+import dgram from "dgram";
 import WebSocket from "ws";
 import { createRelayServer, RelayServerInstance } from "../src/server";
 
@@ -262,5 +263,73 @@ describe("SmartTV Relay Server E2E", () => {
     assert.equal(offlineCmdResp.type, "TV_OFFLINE");
 
     await phone2.close();
+  });
+
+  it("WAKE_PC sends a magic packet to the configured destination", async () => {
+    const listener = dgram.createSocket("udp4");
+    const port = await new Promise<number>((resolve) => {
+      listener.bind(0, "127.0.0.1", () =>
+        resolve((listener.address() as AddressInfo).port)
+      );
+    });
+
+    process.env.WOL_HOST = "127.0.0.1";
+    process.env.WOL_PORT = String(port);
+
+    const received = new Promise<Buffer>((resolve) => {
+      listener.once("message", (msg) => resolve(msg));
+    });
+
+    const phone = new TestWsClient(wsUrl);
+    await phone.waitOpen();
+    phone.send({
+      type: "WAKE_PC",
+      tvId: "tv-wake-01",
+      phoneId: "phone-wake-01",
+      pairToken: "perm-token-wake",
+      mac: "a4:bb:6d:11:22:33",
+    });
+
+    const feedback = await phone.nextMessage();
+    assert.equal(feedback.type, "TV_FEEDBACK");
+    assert.equal(feedback.kind, "wake");
+    assert.match(
+      String(feedback.message),
+      /Pacote mágico enviado para A4:BB:6D:11:22:33 \(127\.0\.0\.1:\d+\)/
+    );
+
+    const packet = await received;
+    assert.equal(packet.length, 102); // 6 x FF + 16 x 6-byte MAC
+    assert.ok(packet.subarray(0, 6).every((byte) => byte === 0xff));
+    const macBytes = [0xa4, 0xbb, 0x6d, 0x11, 0x22, 0x33];
+    for (let i = 0; i < 16; i++) {
+      assert.deepEqual(
+        Array.from(packet.subarray(6 + i * 6, 12 + i * 6)),
+        macBytes
+      );
+    }
+
+    await phone.close();
+    await new Promise<void>((resolve) => listener.close(() => resolve()));
+    delete process.env.WOL_HOST;
+    delete process.env.WOL_PORT;
+  });
+
+  it("WAKE_PC without a known MAC returns guidance instead of sending", async () => {
+    const phone = new TestWsClient(wsUrl);
+    await phone.waitOpen();
+    phone.send({
+      type: "WAKE_PC",
+      tvId: "tv-unknown-mac-01",
+      phoneId: "phone-wake-02",
+      pairToken: "perm-token-wake-2",
+    });
+
+    const feedback = await phone.nextMessage();
+    assert.equal(feedback.type, "TV_FEEDBACK");
+    assert.equal(feedback.kind, "wake");
+    assert.match(String(feedback.message), /MAC do PC desconhecido/);
+
+    await phone.close();
   });
 });

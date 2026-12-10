@@ -24,6 +24,7 @@ interface StatusBarProps {
   onOpenSettings: () => void;
   onShutdownPc?: (seconds: number, label: string) => void;
   onCancelShutdown?: () => void;
+  onWakePc?: () => void;
 }
 
 function getStatusMeta(status: ConnectionStatus): {
@@ -83,6 +84,7 @@ export function StatusBar({
   onOpenSettings,
   onShutdownPc,
   onCancelShutdown,
+  onWakePc,
 }: StatusBarProps) {
   const meta = getStatusMeta(status);
   const [shutdownModalOpen, setShutdownModalOpen] = useState(false);
@@ -159,18 +161,30 @@ export function StatusBar({
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setConfirmNow(false);
-            setShutdownModalOpen(true);
-          }}
-          aria-label="Desligar PC"
-          className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg bg-rose-950/60 border border-rose-500/40 px-2.5 text-[11px] font-semibold text-rose-300 hover:bg-rose-950/80 active:scale-95 transition"
-        >
-          <Power className="h-3.5 w-3.5" />
-          <span>Desligar PC</span>
-        </button>
+        {status === "TV_OFFLINE" ? (
+          <button
+            type="button"
+            onClick={() => onWakePc?.()}
+            aria-label="Ligar PC"
+            className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-950/60 border border-emerald-500/40 px-2.5 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-950/80 active:scale-95 transition"
+          >
+            <Power className="h-3.5 w-3.5" />
+            <span>Ligar PC</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setConfirmNow(false);
+              setShutdownModalOpen(true);
+            }}
+            aria-label="Desligar PC"
+            className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg bg-rose-950/60 border border-rose-500/40 px-2.5 text-[11px] font-semibold text-rose-300 hover:bg-rose-950/80 active:scale-95 transition"
+          >
+            <Power className="h-3.5 w-3.5" />
+            <span>Desligar PC</span>
+          </button>
+        )}
       </div>
 
       {shutdownModalOpen && (

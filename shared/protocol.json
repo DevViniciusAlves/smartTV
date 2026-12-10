@@ -51,7 +51,7 @@
       "PAIR_REJECTED { type, tvId, phoneId, reason }",
       "AUTH_OK { type, tvId, phoneId, state }",
       "AUTH_FAILED { type, tvId, phoneId, reason }",
-      "TV_STATE { type, tvId, state: { volume, muted, activeStream, currentView, inputLocked, tvName, appVersion } }",
+      "TV_STATE { type, tvId, state: { volume, muted, activeStream, currentView, inputLocked, tvName, appVersion, macAddress } }",
       "TV_FEEDBACK { type, tvId, kind, message }",
       "TV_OFFLINE { type, tvId }"
     ],
@@ -59,6 +59,7 @@
       "JOIN_WITH_CODE { type, code, phoneId, deviceName }",
       "AUTH_RECONNECT { type, tvId, phoneId, pairToken, deviceName }",
       "REMOTE_CMD { type, tvId, phoneId, pairToken, action, payload? }",
+      "WAKE_PC { type, tvId, phoneId, pairToken, mac? }",
       "UNPAIR { type, tvId, phoneId }"
     ],
     "relayToTv": [

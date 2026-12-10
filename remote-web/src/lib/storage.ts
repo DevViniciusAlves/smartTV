@@ -9,6 +9,26 @@ export interface PairingData {
 const PAIRING_STORAGE_KEY = "smarttv_remote_pairing_v1";
 const PHONE_ID_STORAGE_KEY = "smarttv_remote_phone_id_v1";
 const RELAY_URL_STORAGE_KEY = "smarttv_remote_relay_url_v1";
+const WAKE_MAC_STORAGE_KEY = "smarttv_remote_wake_mac_v1";
+
+/** Persist the TV's MAC address so Wake-on-LAN works while the TV is offline. */
+export function saveWakeMac(mac: string): void {
+  if (typeof window === "undefined" || !mac) return;
+  try {
+    window.localStorage.setItem(WAKE_MAC_STORAGE_KEY, mac);
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+export function getWakeMac(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(WAKE_MAC_STORAGE_KEY) || null;
+  } catch {
+    return null;
+  }
+}
 
 export function getDefaultRelayUrl(): string {
   return process.env.NEXT_PUBLIC_WS_URL || "ws://localhost:10000";

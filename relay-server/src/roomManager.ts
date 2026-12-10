@@ -1,4 +1,5 @@
 import { WebSocket } from "ws";
+import { getWolConfig, normalizeMac, sendMagicPacket } from "./wol";
 
 const PAIR_CODE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const PAIR_CODE_TTL_SECONDS = 300;
@@ -34,6 +35,7 @@ export class RoomManager {
   private pairCodes = new Map<string, PairCodeEntry>();
   private pendingPhones = new Map<string, PendingPhone>(); // key: `${tvId}:${phoneId}`
   private socketMeta = new WeakMap<WebSocket, SocketMeta>();
+  private lastKnownMac = new Map<string, string>(); // tvId -> MAC address
 
   public getRoomCount(): number {
     return this.rooms.size;
@@ -101,6 +103,9 @@ export class RoomManager {
         break;
       case "REMOTE_CMD":
         this.handleRemoteCmd(ws, msg);
+        break;
+      case "WAKE_PC":
+        this.handleWakePc(ws, msg);
         break;
       case "UNPAIR":
         this.handleUnpair(ws, msg);
@@ -353,6 +358,15 @@ export class RoomManager {
     const tvId = typeof msg.tvId === "string" ? msg.tvId : "";
     if (!tvId) return;
 
+    // Remember the TV's MAC address so WAKE_PC works after it goes offline
+    const state = msg.state as Record<string, unknown> | undefined;
+    const rawMac =
+      state && typeof state.macAddress === "string" ? state.macAddress : "";
+    const mac = normalizeMac(rawMac);
+    if (mac) {
+      this.lastKnownMac.set(tvId, mac);
+    }
+
     const room = this.rooms.get(tvId);
     if (!room) return;
 
@@ -530,6 +544,60 @@ export class RoomManager {
     }
 
     this.send(room.tvSocket, forwardMsg);
+  }
+
+  private handleWakePc(ws: WebSocket, msg: Record<string, unknown>): void {
+    const tvId = typeof msg.tvId === "string" ? msg.tvId.trim() : "";
+    const phoneId = typeof msg.phoneId === "string" ? msg.phoneId.trim() : "";
+    const pairToken =
+      typeof msg.pairToken === "string" ? msg.pairToken.trim() : "";
+
+    if (!tvId || !phoneId || !pairToken) {
+      this.send(ws, {
+        type: "TV_FEEDBACK",
+        kind: "wake",
+        message: "Pedido de wake inválido (tvId/phoneId/pairToken).",
+      });
+      return;
+    }
+
+    const config = getWolConfig();
+    const envMac = config.fixedMac ? normalizeMac(config.fixedMac) : null;
+    const phoneMac =
+      typeof msg.mac === "string" ? normalizeMac(msg.mac) : null;
+    const rememberedMac = this.lastKnownMac.get(tvId) || null;
+    const mac = envMac || phoneMac || rememberedMac;
+
+    if (!mac) {
+      this.send(ws, {
+        type: "TV_FEEDBACK",
+        kind: "wake",
+        message:
+          "MAC do PC desconhecido. Ligue a SmartTV uma vez (ou configure WOL_MAC no relay) para registrar o MAC.",
+      });
+      return;
+    }
+
+    if (phoneMac) {
+      this.lastKnownMac.set(tvId, phoneMac);
+    }
+
+    sendMagicPacket(mac, config)
+      .then(({ host, port }) => {
+        this.send(ws, {
+          type: "TV_FEEDBACK",
+          kind: "wake",
+          message: `Pacote mágico enviado para ${mac} (${host}:${port}). Aguardando o PC ligar...`,
+        });
+      })
+      .catch((err: unknown) => {
+        const detail = err instanceof Error ? err.message : String(err);
+        this.send(ws, {
+          type: "TV_FEEDBACK",
+          kind: "wake",
+          message: `Falha ao enviar pacote mágico: ${detail}`,
+        });
+      });
   }
 
   private handleUnpair(ws: WebSocket, msg: Record<string, unknown>): void {

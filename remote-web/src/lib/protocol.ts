@@ -88,6 +88,8 @@ export interface TvState {
   inputLocked: boolean;
   tvName: string;
   appVersion: string;
+  /** MAC address of the PC's network adapter (used for Wake-on-LAN). */
+  macAddress?: string;
 }
 
 export const DEFAULT_TV_STATE: TvState = {
@@ -129,6 +131,13 @@ export type PhoneToRelayMessage =
       pairToken: string;
       action: RemoteAction;
       payload?: Record<string, unknown>;
+    }
+  | {
+      type: "WAKE_PC";
+      tvId: string;
+      phoneId: string;
+      pairToken: string;
+      mac?: string;
     }
   | {
       type: "UNPAIR";
