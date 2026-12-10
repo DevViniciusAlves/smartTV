@@ -102,33 +102,64 @@ public sealed class VolumeService : IDisposable
         VolumeChanged?.Invoke(vol, muted);
     }
 
+    private MMDevice? GetActiveDevice()
+    {
+        try
+        {
+            _enumerator ??= new MMDeviceEnumerator();
+            var currentDefault = _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            if (_device is null || !string.Equals(_device.ID, currentDefault.ID, StringComparison.Ordinal))
+            {
+                if (_device is not null)
+                {
+                    try { _device.AudioEndpointVolume.OnVolumeNotification -= OnAudioVolumeNotification; } catch { }
+                    try { _device.Dispose(); } catch { }
+                }
+                _device = currentDefault;
+                _device.AudioEndpointVolume.OnVolumeNotification += OnAudioVolumeNotification;
+            }
+            else
+            {
+                currentDefault.Dispose();
+            }
+            return _device;
+        }
+        catch
+        {
+            return _device;
+        }
+    }
+
     public void SetVolume(int volume)
     {
         var clamped = Math.Clamp(volume, 0, 100);
-        bool muted;
+        bool muted = false;
 
         lock (_sync)
         {
             _fallbackVolume = clamped;
+            var dev = GetActiveDevice();
 
-            if (_device is not null)
+            if (dev is not null)
             {
                 try
                 {
-                    _device.AudioEndpointVolume.MasterVolumeLevelScalar = clamped / 100f;
-                    if (clamped > 0 && _device.AudioEndpointVolume.Mute)
-                        _device.AudioEndpointVolume.Mute = false;
-                    return; // OnAudioVolumeNotification will fire VolumeChanged
+                    if (clamped > 0 && dev.AudioEndpointVolume.Mute)
+                        dev.AudioEndpointVolume.Mute = false;
+                    dev.AudioEndpointVolume.MasterVolumeLevelScalar = clamped / 100f;
+                    muted = dev.AudioEndpointVolume.Mute;
                 }
                 catch
                 {
-                    // Fall through to fallback notification
+                    if (clamped > 0) _fallbackMuted = false;
+                    muted = _fallbackMuted;
                 }
             }
-
-            if (clamped > 0)
-                _fallbackMuted = false;
-            muted = _fallbackMuted;
+            else
+            {
+                if (clamped > 0) _fallbackMuted = false;
+                muted = _fallbackMuted;
+            }
         }
 
         VolumeChanged?.Invoke(clamped, muted);
@@ -145,21 +176,24 @@ public sealed class VolumeService : IDisposable
         lock (_sync)
         {
             _fallbackMuted = muted;
+            var dev = GetActiveDevice();
 
-            if (_device is not null)
+            if (dev is not null)
             {
                 try
                 {
-                    _device.AudioEndpointVolume.Mute = muted;
-                    return; // OnAudioVolumeNotification will fire VolumeChanged
+                    dev.AudioEndpointVolume.Mute = muted;
+                    currentVol = (int)Math.Round(dev.AudioEndpointVolume.MasterVolumeLevelScalar * 100f);
                 }
                 catch
                 {
-                    // Fall through to fallback notification
+                    currentVol = _fallbackVolume;
                 }
             }
-
-            currentVol = _fallbackVolume;
+            else
+            {
+                currentVol = _fallbackVolume;
+            }
         }
 
         VolumeChanged?.Invoke(currentVol, muted);
