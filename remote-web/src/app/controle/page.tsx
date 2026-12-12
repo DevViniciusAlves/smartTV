@@ -254,6 +254,7 @@ function ControleContent() {
         volume={tvState.volume}
         muted={tvState.muted}
         inputLocked={tvState.inputLocked}
+        audioOutputs={tvState.audioOutputs}
         onUnpair={handleUnpair}
         onOpenSettings={() => {
           setSettingsUrlInput(relayUrl);
@@ -278,6 +279,13 @@ function ControleContent() {
               ? "Pacote mágico enviado! Aguardando o PC ligar..."
               : "Sem conexão com o servidor. Tentando reconectar..."
           );
+        }}
+        onRequestAudioOutputs={() => {
+          sendAction("LIST_AUDIO_OUTPUTS");
+        }}
+        onSetAudioOutput={(deviceId) => {
+          sendAction("SET_AUDIO_OUTPUT", { deviceId });
+          showToast("Alterando saída de som...");
         }}
       />
 

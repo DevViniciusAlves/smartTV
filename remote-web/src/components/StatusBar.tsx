@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Volume2,
   VolumeX,
@@ -11,8 +11,10 @@ import {
   Power,
   Clock,
   XCircle,
+  Speaker,
+  Loader2,
 } from "lucide-react";
-import { ConnectionStatus } from "@/lib/protocol";
+import { AudioOutput, ConnectionStatus } from "@/lib/protocol";
 
 interface StatusBarProps {
   status: ConnectionStatus;
@@ -20,11 +22,14 @@ interface StatusBarProps {
   volume: number;
   muted: boolean;
   inputLocked: boolean;
+  audioOutputs?: AudioOutput[];
   onUnpair: () => void;
   onOpenSettings: () => void;
   onShutdownPc?: (seconds: number, label: string) => void;
   onCancelShutdown?: () => void;
   onWakePc?: () => void;
+  onRequestAudioOutputs?: () => void;
+  onSetAudioOutput?: (deviceId: string) => void;
 }
 
 function getStatusMeta(status: ConnectionStatus): {
@@ -80,15 +85,26 @@ export function StatusBar({
   volume,
   muted,
   inputLocked,
+  audioOutputs,
   onUnpair,
   onOpenSettings,
   onShutdownPc,
   onCancelShutdown,
   onWakePc,
+  onRequestAudioOutputs,
+  onSetAudioOutput,
 }: StatusBarProps) {
   const meta = getStatusMeta(status);
   const [shutdownModalOpen, setShutdownModalOpen] = useState(false);
+  const [audioModalOpen, setAudioModalOpen] = useState(false);
+  const [audioLoading, setAudioLoading] = useState(false);
   const [confirmNow, setConfirmNow] = useState(false);
+
+  useEffect(() => {
+    if (audioModalOpen && audioOutputs !== undefined) {
+      setAudioLoading(false);
+    }
+  }, [audioModalOpen, audioOutputs]);
 
   const scheduleOptions = [
     { label: "30 minutos", seconds: 1800, cmd: "shutdown -s -t 1800" },
@@ -139,7 +155,7 @@ export function StatusBar({
         </div>
       </div>
 
-      {/* Row 2: Volume + PC Lock badge + Desligar PC */}
+      {/* Row 2: Volume + Audio Output + PC Lock badge + Desligar PC */}
       <div className="flex items-center justify-between gap-2 border-t border-white/5 pt-2">
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300">
@@ -150,6 +166,21 @@ export function StatusBar({
             )}
             <span>{muted ? "Mudo" : `${Math.round(volume)}%`}</span>
           </span>
+          {status !== "TV_OFFLINE" && status !== "DISCONNECTED" && (
+            <button
+              type="button"
+              onClick={() => {
+                setAudioModalOpen(true);
+                setAudioLoading(true);
+                onRequestAudioOutputs?.();
+              }}
+              aria-label="Saída de som"
+              title="Escolher saída de som"
+              className="flex h-6 w-6 items-center justify-center rounded-md bg-remote-elevated border border-remote-border text-zinc-400 hover:text-zinc-100 active:scale-95 transition"
+            >
+              <Speaker className="h-3.5 w-3.5" />
+            </button>
+          )}
           {inputLocked && (
             <span
               title="Modo Controle ativo"
@@ -260,6 +291,93 @@ export function StatusBar({
               <button
                 type="button"
                 onClick={() => setShutdownModalOpen(false)}
+                className="w-full rounded-xl bg-remote-elevated border border-remote-border py-2 text-xs font-medium text-zinc-300 active:scale-95 transition"
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {audioModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-5 backdrop-blur-sm"
+          onClick={() => setAudioModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-xs rounded-2xl bg-remote-surface border border-remote-border p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2 text-blue-300">
+              <Speaker className="h-5 w-5" />
+              <h3 className="text-base font-semibold text-white">Saída de som</h3>
+            </div>
+            <p className="mt-1 text-xs text-zinc-400">
+              Escolha o dispositivo de áudio do PC:
+            </p>
+
+            <div className="mt-4 max-h-64 space-y-2 overflow-y-auto pr-1">
+              {audioLoading ? (
+                <div className="flex items-center justify-center gap-2 py-8 text-xs text-zinc-400">
+                  <Loader2 className="h-4 w-4 animate-spin text-blue-400" />
+                  <span>Buscando dispositivos...</span>
+                </div>
+              ) : !audioOutputs || audioOutputs.length === 0 ? (
+                <div className="py-8 text-center text-xs text-zinc-500">
+                  Nenhuma saída encontrada.
+                </div>
+              ) : (
+                audioOutputs.map((output) => (
+                  <button
+                    key={output.id}
+                    type="button"
+                    onClick={() => {
+                      onSetAudioOutput?.(output.id);
+                      setAudioModalOpen(false);
+                    }}
+                    className={`flex w-full items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition active:scale-95 ${
+                      output.isDefault
+                        ? "bg-blue-950/50 border-blue-500/50"
+                        : "bg-remote-elevated border-remote-border hover:border-blue-500/40"
+                    }`}
+                  >
+                    <span
+                      className={`h-2 w-2 shrink-0 rounded-full ${
+                        output.isDefault
+                          ? "bg-blue-400 shadow-[0_0_6px_rgba(96,165,250,0.85)]"
+                          : "bg-zinc-600"
+                      }`}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-xs font-semibold text-zinc-100">
+                        {output.name}
+                      </span>
+                      {output.isDefault && (
+                        <span className="text-[10px] font-medium text-blue-300">
+                          Ativo
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+
+            <div className="mt-3 space-y-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setAudioLoading(true);
+                  onRequestAudioOutputs?.();
+                }}
+                className="w-full rounded-xl bg-remote-elevated border border-remote-border py-2 text-xs font-medium text-zinc-300 active:scale-95 transition"
+              >
+                Atualizar lista
+              </button>
+              <button
+                type="button"
+                onClick={() => setAudioModalOpen(false)}
                 className="w-full rounded-xl bg-remote-elevated border border-remote-border py-2 text-xs font-medium text-zinc-300 active:scale-95 transition"
               >
                 Fechar

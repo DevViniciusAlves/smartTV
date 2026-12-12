@@ -78,7 +78,16 @@ export type RemoteAction =
   | "SHUTDOWN_PC"
   | "CANCEL_SHUTDOWN"
   | "CHECK_UPDATES"
+  | "LIST_AUDIO_OUTPUTS"
+  | "SET_AUDIO_OUTPUT"
   | "EXIT_APP";
+
+/** A single Windows audio render endpoint, as reported by the desktop. */
+export interface AudioOutput {
+  id: string;
+  name: string;
+  isDefault: boolean;
+}
 
 export interface TvState {
   volume: number;
@@ -90,6 +99,8 @@ export interface TvState {
   appVersion: string;
   /** MAC address of the PC's network adapter (used for Wake-on-LAN). */
   macAddress?: string;
+  /** Populated on demand via LIST_AUDIO_OUTPUTS. */
+  audioOutputs?: AudioOutput[];
 }
 
 export const DEFAULT_TV_STATE: TvState = {

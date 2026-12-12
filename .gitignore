@@ -24,3 +24,7 @@ npm-debug.log*
 # OS
 .DS_Store
 Thumbs.db
+
+# Next.js / TypeScript incremental build cache
+remote-web/tsconfig.tsbuildinfo
+*.tsbuildinfo

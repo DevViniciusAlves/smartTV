@@ -51,7 +51,7 @@
       "PAIR_REJECTED { type, tvId, phoneId, reason }",
       "AUTH_OK { type, tvId, phoneId, state }",
       "AUTH_FAILED { type, tvId, phoneId, reason }",
-      "TV_STATE { type, tvId, state: { volume, muted, activeStream, currentView, inputLocked, tvName, appVersion, macAddress } }",
+      "TV_STATE { type, tvId, state: { volume, muted, activeStream, currentView, inputLocked, tvName, appVersion, macAddress, audioOutputs? } }",
       "TV_FEEDBACK { type, tvId, kind, message }",
       "TV_OFFLINE { type, tvId }"
     ],
@@ -105,7 +105,17 @@
     "MOUSE_MOVE",
     "MOUSE_CLICK",
     "TOGGLE_INPUT_LOCK",
+    "TOGGLE_FULLSCREEN",
+    "MINIMIZE_WINDOW",
+    "SHUTDOWN_PC",
+    "CANCEL_SHUTDOWN",
     "CHECK_UPDATES",
+    "LIST_AUDIO_OUTPUTS",
+    "SET_AUDIO_OUTPUT",
     "EXIT_APP"
+  ],
+  "audioOutputs": [
+    "{ id, name, isDefault } — delivered inside TV_STATE.state.audioOutputs, populated on demand by LIST_AUDIO_OUTPUTS",
+    "SET_AUDIO_OUTPUT payload: { deviceId }"
   ]
 }

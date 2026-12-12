@@ -18,6 +18,7 @@ public partial class MainWindow : Window
 {
     private readonly LocalStorageService _storage;
     private readonly VolumeService _volumeService;
+    private readonly AudioOutputService _audioOutputService = new();
     private readonly InputLockService _inputLockService;
     private readonly PairingService _pairingService;
     private readonly UpdateService _updateService;
@@ -704,6 +705,44 @@ public partial class MainWindow : Window
                 return;
             case "EXIT_APP":
                 await ShutdownGracefullyAsync();
+                return;
+            case "LIST_AUDIO_OUTPUTS":
+                try
+                {
+                    var outputs = _audioOutputService.ListOutputs();
+                    var payload = new
+                    {
+                        outputs = outputs.Select(o => new
+                        {
+                            id = o.Id,
+                            name = o.Name,
+                            isDefault = o.IsDefault
+                        }).ToArray()
+                    };
+                    await _relayClient.SendStatePatchAsync(payload);
+                }
+                catch (Exception ex)
+                {
+                    _hud.ShowToast($"Erro ao listar saídas: {ex.Message}", "error");
+                }
+                return;
+            case "SET_AUDIO_OUTPUT":
+                string? deviceId = args.GetPayloadString("deviceId");
+                if (!string.IsNullOrWhiteSpace(deviceId))
+                {
+                    bool ok = _audioOutputService.SetDefaultOutput(deviceId);
+                    if (ok)
+                    {
+                        var current = _audioOutputService.GetDefaultOutput();
+                        string friendly = current?.Name ?? "Saída alterada";
+                        _hud.ShowToast($"Saída: {friendly}", "success");
+                        _ = _relayClient.SendFeedbackAsync("success", $"Saída alterada: {friendly}");
+                    }
+                    else
+                    {
+                        _hud.ShowToast("Erro ao trocar saída de som", "error");
+                    }
+                }
                 return;
         }
 

@@ -138,6 +138,20 @@ public sealed class RemoteRelayClient : IAsyncDisposable, IDisposable
         }, ct);
     }
 
+    /// <summary>
+    /// Sends a partial TV_STATE patch (camelCased server-side) that phones merge
+    /// into their existing state — used for on-demand lists like audio outputs.
+    /// </summary>
+    public Task SendStatePatchAsync(object patch, CancellationToken ct = default)
+    {
+        return SendJsonAsync(new
+        {
+            type = "TV_STATE",
+            tvId = _storage.TvId,
+            state = patch
+        }, ct);
+    }
+
     public Task SendFeedbackAsync(string kind, string message, CancellationToken ct = default)
     {
         return SendJsonAsync(new
