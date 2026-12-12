@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Volume2,
   VolumeX,
@@ -98,13 +98,37 @@ export function StatusBar({
   const [shutdownModalOpen, setShutdownModalOpen] = useState(false);
   const [audioModalOpen, setAudioModalOpen] = useState(false);
   const [audioLoading, setAudioLoading] = useState(false);
+  const [audioTimedOut, setAudioTimedOut] = useState(false);
   const [confirmNow, setConfirmNow] = useState(false);
 
+  // Snapshot of audioOutputs as it was when the modal opened, so a fresh
+  // response is detected by reference change rather than by mere presence —
+  // a list left over from a previous open must not count as an answer.
+  const audioRequestRef = useRef<AudioOutput[] | undefined>(undefined);
+
   useEffect(() => {
-    if (audioModalOpen && audioOutputs !== undefined) {
+    if (!audioLoading) return;
+    const timer = setTimeout(() => {
       setAudioLoading(false);
+      setAudioTimedOut(true);
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [audioLoading]);
+
+  useEffect(() => {
+    if (audioOutputs !== audioRequestRef.current) {
+      audioRequestRef.current = audioOutputs;
+      if (audioLoading) setAudioLoading(false);
+      setAudioTimedOut(false);
     }
-  }, [audioModalOpen, audioOutputs]);
+  }, [audioOutputs, audioLoading]);
+
+  const requestAudioOutputs = () => {
+    audioRequestRef.current = audioOutputs;
+    setAudioTimedOut(false);
+    setAudioLoading(true);
+    onRequestAudioOutputs?.();
+  };
 
   const scheduleOptions = [
     { label: "30 minutos", seconds: 1800, cmd: "shutdown -s -t 1800" },
@@ -171,8 +195,7 @@ export function StatusBar({
               type="button"
               onClick={() => {
                 setAudioModalOpen(true);
-                setAudioLoading(true);
-                onRequestAudioOutputs?.();
+                requestAudioOutputs();
               }}
               aria-label="Saída de som"
               title="Escolher saída de som"
@@ -323,6 +346,15 @@ export function StatusBar({
                   <Loader2 className="h-4 w-4 animate-spin text-blue-400" />
                   <span>Buscando dispositivos...</span>
                 </div>
+              ) : audioTimedOut ? (
+                <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-4 text-center">
+                  <p className="text-xs font-semibold text-amber-300">
+                    O PC não respondeu
+                  </p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-amber-200/70">
+                    Verifique se o SmartTV está aberto no PC e atualizado.
+                  </p>
+                </div>
               ) : !audioOutputs || audioOutputs.length === 0 ? (
                 <div className="py-8 text-center text-xs text-zinc-500">
                   Nenhuma saída encontrada.
@@ -367,13 +399,14 @@ export function StatusBar({
             <div className="mt-3 space-y-2">
               <button
                 type="button"
-                onClick={() => {
-                  setAudioLoading(true);
-                  onRequestAudioOutputs?.();
-                }}
-                className="w-full rounded-xl bg-remote-elevated border border-remote-border py-2 text-xs font-medium text-zinc-300 active:scale-95 transition"
+                onClick={requestAudioOutputs}
+                disabled={audioLoading}
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-remote-elevated border border-remote-border py-2 text-xs font-medium text-zinc-300 active:scale-95 transition disabled:opacity-50"
               >
-                Atualizar lista
+                {audioLoading && (
+                  <Loader2 className="h-3 w-3 animate-spin text-blue-400" />
+                )}
+                <span>{audioTimedOut ? "Tentar novamente" : "Atualizar lista"}</span>
               </button>
               <button
                 type="button"
