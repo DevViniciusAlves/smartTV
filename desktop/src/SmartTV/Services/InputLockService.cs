@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace SmartTV.Services;
 
@@ -45,6 +46,9 @@ public sealed class InputLockService : IDisposable
     private DateTime? _escHeldSinceUtc;
     private bool _isLocked;
     private bool _disposed;
+    private bool _hooksInstalled;
+    private bool _inHookCallback;
+    private readonly SynchronizationContext? _syncContext;
 
     /// <summary>
     /// Raised when the input lock state changes.
@@ -58,7 +62,10 @@ public sealed class InputLockService : IDisposable
     {
         _keyboardProc = KeyboardHookCallback;
         _mouseProc = MouseHookCallback;
-        InstallHooks();
+        _syncContext = SynchronizationContext.Current;
+        // Hooks are installed lazily by Lock() — keeping WH_KEYBOARD_LL /
+        // WH_MOUSE_LL armed while unlocked (or in tray background) routes
+        // every system input event through this process for no benefit.
     }
 
     /// <summary>
@@ -76,6 +83,7 @@ public sealed class InputLockService : IDisposable
 
         _isLocked = true;
         _escHeldSinceUtc = null;
+        InstallHooks();
         LockStateChanged?.Invoke(true, reason);
     }
 
@@ -86,6 +94,7 @@ public sealed class InputLockService : IDisposable
 
         _isLocked = false;
         _escHeldSinceUtc = null;
+        ScheduleUninstallHooks();
         LockStateChanged?.Invoke(false, reason);
     }
 
@@ -99,6 +108,8 @@ public sealed class InputLockService : IDisposable
 
     private void InstallHooks()
     {
+        if (_hooksInstalled || _disposed) return;
+
         using var curProcess = Process.GetCurrentProcess();
         using var curModule = curProcess.MainModule;
         var moduleHandle = curModule is not null
@@ -107,6 +118,44 @@ public sealed class InputLockService : IDisposable
 
         _keyboardHookId = SetWindowsHookEx(WH_KEYBOARD_LL, _keyboardProc, moduleHandle, 0);
         _mouseHookId = SetWindowsHookEx(WH_MOUSE_LL, _mouseProc, moduleHandle, 0);
+        _hooksInstalled = _keyboardHookId != IntPtr.Zero || _mouseHookId != IntPtr.Zero;
+    }
+
+    private void ScheduleUninstallHooks()
+    {
+        if (!_hooksInstalled) return;
+
+        // Unlock can be raised from inside a hook callback itself (physical
+        // input auto-unlock). Defer the unhook until the callback has
+        // returned; the posted check also covers a fast re-Lock().
+        if (_inHookCallback && _syncContext != null)
+        {
+            _syncContext.Post(_ =>
+            {
+                if (!_isLocked) UninstallHooks();
+            }, null);
+            return;
+        }
+
+        UninstallHooks();
+    }
+
+    private void UninstallHooks()
+    {
+        if (!_hooksInstalled) return;
+        _hooksInstalled = false;
+
+        if (_keyboardHookId != IntPtr.Zero)
+        {
+            UnhookWindowsHookEx(_keyboardHookId);
+            _keyboardHookId = IntPtr.Zero;
+        }
+
+        if (_mouseHookId != IntPtr.Zero)
+        {
+            UnhookWindowsHookEx(_mouseHookId);
+            _mouseHookId = IntPtr.Zero;
+        }
     }
 
     private bool IsTargetWindowForeground()
@@ -124,40 +173,56 @@ public sealed class InputLockService : IDisposable
 
     private IntPtr KeyboardHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        if (nCode >= 0 && _isLocked && IsTargetWindowForeground())
+        _inHookCallback = true;
+        try
         {
-            var hookStruct = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
-
-            // Ignore injected (synthetic/remote) keyboard events.
-            if ((hookStruct.flags & LLKHF_INJECTED) != 0)
-                return CallNextHookEx(_keyboardHookId, nCode, wParam, lParam);
-
-            var msg = wParam.ToInt32();
-            if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN)
+            if (nCode >= 0 && _isLocked && IsTargetWindowForeground())
             {
-                // Auto-switch back to PC mode as soon as user touches physical keyboard
-                Unlock("Modo Mouse/Teclado ativo");
-            }
-        }
+                var hookStruct = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
 
-        return CallNextHookEx(_keyboardHookId, nCode, wParam, lParam);
+                // Ignore injected (synthetic/remote) keyboard events.
+                if ((hookStruct.flags & LLKHF_INJECTED) != 0)
+                    return CallNextHookEx(_keyboardHookId, nCode, wParam, lParam);
+
+                var msg = wParam.ToInt32();
+                if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN)
+                {
+                    // Auto-switch back to PC mode as soon as user touches physical keyboard
+                    Unlock("Modo Mouse/Teclado ativo");
+                }
+            }
+
+            return CallNextHookEx(_keyboardHookId, nCode, wParam, lParam);
+        }
+        finally
+        {
+            _inHookCallback = false;
+        }
     }
 
     private IntPtr MouseHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        if (nCode >= 0 && _isLocked && IsTargetWindowForeground())
+        _inHookCallback = true;
+        try
         {
-            var hookStruct = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
+            if (nCode >= 0 && _isLocked && IsTargetWindowForeground())
+            {
+                var hookStruct = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
 
-            // Ignore injected (synthetic/remote) mouse events.
-            if ((hookStruct.flags & LLMHF_INJECTED) != 0)
-                return CallNextHookEx(_mouseHookId, nCode, wParam, lParam);
+                // Ignore injected (synthetic/remote) mouse events.
+                if ((hookStruct.flags & LLMHF_INJECTED) != 0)
+                    return CallNextHookEx(_mouseHookId, nCode, wParam, lParam);
 
-            // Auto-switch back to PC mode as soon as user moves or clicks physical mouse
-            Unlock("Modo Mouse/Teclado ativo");
+                // Auto-switch back to PC mode as soon as user moves or clicks physical mouse
+                Unlock("Modo Mouse/Teclado ativo");
+            }
+
+            return CallNextHookEx(_mouseHookId, nCode, wParam, lParam);
         }
-
-        return CallNextHookEx(_mouseHookId, nCode, wParam, lParam);
+        finally
+        {
+            _inHookCallback = false;
+        }
     }
 
     private static bool IsEmergencyComboPressed()
@@ -172,18 +237,7 @@ public sealed class InputLockService : IDisposable
         if (_disposed)
             return;
         _disposed = true;
-
-        if (_keyboardHookId != IntPtr.Zero)
-        {
-            UnhookWindowsHookEx(_keyboardHookId);
-            _keyboardHookId = IntPtr.Zero;
-        }
-
-        if (_mouseHookId != IntPtr.Zero)
-        {
-            UnhookWindowsHookEx(_mouseHookId);
-            _mouseHookId = IntPtr.Zero;
-        }
+        UninstallHooks();
     }
 
     [StructLayout(LayoutKind.Sequential)]

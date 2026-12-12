@@ -40,6 +40,7 @@ public partial class MainWindow : Window
         InputLockService inputLockService,
         PairingService pairingService,
         UpdateService updateService,
+        RemoteRelayClient relayClient,
         bool wasJustUpdated)
     {
         InitializeComponent();
@@ -51,7 +52,7 @@ public partial class MainWindow : Window
         _updateService = updateService;
         _wasJustUpdated = wasJustUpdated;
 
-        _relayClient = new RemoteRelayClient(_storage, BuildStateSnapshot);
+        _relayClient = relayClient;
         _hud = new HudOverlayWindow();
 
         _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -459,7 +460,7 @@ public partial class MainWindow : Window
         });
     }
 
-    private TvStateSnapshot BuildStateSnapshot()
+    internal TvStateSnapshot BuildStateSnapshot()
     {
         return new TvStateSnapshot
         {

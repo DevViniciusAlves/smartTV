@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using SmartTV.Core.Models;
 using SmartTV.Core.Storage;
 using SmartTV.Services;
 using SmartTV.Views;
@@ -23,6 +24,8 @@ public partial class App : System.Windows.Application
     public InputLockService InputLockService { get; private set; } = null!;
     public PairingService PairingService { get; private set; } = null!;
     public UpdateService UpdateService { get; private set; } = null!;
+    public RemoteRelayClient RelayClient { get; private set; } = null!;
+    private readonly AudioOutputService _audioOutputService = new();
     public TrayStartupService TrayService { get; private set; } = null!;
     public bool WasJustUpdated { get; private set; }
 
@@ -57,6 +60,10 @@ public partial class App : System.Windows.Application
         InputLockService = new InputLockService();
         PairingService = new PairingService();
         UpdateService = new UpdateService();
+        RelayClient = new RemoteRelayClient(Storage, BuildStateSnapshotForRelay);
+        RelayClient.CommandReceived += OnBackgroundRelayCommand;
+        VolumeService.VolumeChanged += OnBackgroundVolumeChanged;
+        _ = RelayClient.StartAsync();
         TrayService = new TrayStartupService();
 
         TrayService.InitializeTrayIcon(
@@ -87,6 +94,89 @@ public partial class App : System.Windows.Application
         ShowOrCreateMainWindow();
     }
 
+    private TvStateSnapshot BuildStateSnapshotForRelay()
+    {
+        if (_mainWindow != null)
+            return _mainWindow.BuildStateSnapshot();
+
+        return new TvStateSnapshot
+        {
+            Volume = VolumeService.Volume,
+            Muted = VolumeService.IsMuted,
+            ActiveStream = null,
+            CurrentView = "home",
+            InputLocked = InputLockService.IsLocked,
+            TvName = Storage.Settings.TvName,
+            AppVersion = UpdateService.CurrentVersionString
+        };
+    }
+
+    private void OnBackgroundVolumeChanged(int volume, bool muted)
+    {
+        if (_mainWindow != null) return;
+        _ = RelayClient.SendStateAsync(BuildStateSnapshotForRelay());
+    }
+
+    // Handles the subset of remote commands that makes sense with no window
+    // open (tray/background after boot). When the window exists, MainWindow
+    // is the sole handler and this returns immediately.
+    private void OnBackgroundRelayCommand(object? sender, RemoteCommandEventArgs args)
+    {
+        if (_mainWindow != null) return;
+
+        switch (args.Action.ToUpperInvariant())
+        {
+            case "VOL_UP":
+                VolumeService.VolumeUp(Storage.Settings.VolumeStep);
+                return;
+            case "VOL_DOWN":
+                VolumeService.VolumeDown(Storage.Settings.VolumeStep);
+                return;
+            case "MUTE":
+                VolumeService.ToggleMute();
+                return;
+            case "SET_VOLUME":
+                if (args.GetPayloadInt("volume") is int vol)
+                {
+                    VolumeService.SetVolume(vol);
+                }
+                return;
+            case "LIST_AUDIO_OUTPUTS":
+                _ = Task.Run(async () =>
+                {
+                    var outputs = _audioOutputService.ListOutputs();
+                    await RelayClient.SendStatePatchAsync(new
+                    {
+                        audioOutputs = outputs.Select(o => new
+                        {
+                            id = o.Id,
+                            name = o.Name,
+                            isDefault = o.IsDefault
+                        }).ToArray()
+                    });
+                });
+                return;
+            case "SET_AUDIO_OUTPUT":
+                string? deviceId = args.GetPayloadString("deviceId");
+                if (!string.IsNullOrWhiteSpace(deviceId))
+                {
+                    _ = Task.Run(async () =>
+                    {
+                        if (_audioOutputService.SetDefaultOutput(deviceId))
+                        {
+                            var current = _audioOutputService.GetDefaultOutput();
+                            string name = current?.Name ?? "Saída alterada";
+                            await RelayClient.SendFeedbackAsync("success", $"Saída alterada: {name}");
+                        }
+                    });
+                }
+                return;
+            case "EXIT_APP":
+                Dispatcher.BeginInvoke(() => Shutdown(0));
+                return;
+        }
+    }
+
     private void ShowOrCreateMainWindow()
     {
         if (_mainWindow == null)
@@ -97,6 +187,7 @@ public partial class App : System.Windows.Application
                 InputLockService,
                 PairingService,
                 UpdateService,
+                RelayClient,
                 WasJustUpdated);
 
             _mainWindow.Closed += (_, _) =>
@@ -127,6 +218,7 @@ public partial class App : System.Windows.Application
         try { InputLockService?.Dispose(); } catch { }
         try { VolumeService?.Dispose(); } catch { }
         try { UpdateService?.Dispose(); } catch { }
+        try { RelayClient?.Dispose(); } catch { }
         try
         {
             _singleInstanceMutex?.ReleaseMutex();
