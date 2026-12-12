@@ -710,9 +710,11 @@ public partial class MainWindow : Window
                 try
                 {
                     var outputs = _audioOutputService.ListOutputs();
+                    // Key MUST be audioOutputs — the phone merges this patch into
+                    // TvState and reads state.audioOutputs, not state.outputs.
                     var payload = new
                     {
-                        outputs = outputs.Select(o => new
+                        audioOutputs = outputs.Select(o => new
                         {
                             id = o.Id,
                             name = o.Name,
