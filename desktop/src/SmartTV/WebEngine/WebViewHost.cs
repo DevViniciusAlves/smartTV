@@ -562,7 +562,18 @@ public sealed class WebViewHost : UserControl, IDisposable
       const r=m.getBoundingClientRect();
       return r.width>260&&r.height>200;
     });
-    if(ms.length) return ms[ms.length-1];
+    if(ms.length){
+      // Nested modal sections share the same classes (wrapper, container,
+      // metadata...). The scope must be the OUTERMOST overlay by visible
+      // area, never the last nested section in DOM order.
+      let best=ms[0],bestArea=-1;
+      for(const m of ms){
+        const r=m.getBoundingClientRect();
+        const area=Math.min(r.width,innerWidth)*Math.min(r.height,innerHeight);
+        if(area>bestArea){bestArea=area;best=m;}
+      }
+      return best;
+    }
     // Generic overlay detection for newer modal markup without dialog
     // semantics: a visible close button inside a large fixed container
     // that is not the whole page.

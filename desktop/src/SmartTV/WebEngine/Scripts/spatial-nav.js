@@ -43,7 +43,19 @@
       const r = m.getBoundingClientRect();
       return r.width > 260 && r.height > 200;
     });
-    if (modals.length) return modals[modals.length - 1];
+    if (modals.length) {
+      // Nested modal sections share the same classes (wrapper, container,
+      // metadata...). The scope must be the OUTERMOST overlay by visible
+      // area, never the last nested section in DOM order.
+      let best = modals[0];
+      let bestArea = -1;
+      for (const m of modals) {
+        const r = m.getBoundingClientRect();
+        const area = Math.min(r.width, window.innerWidth) * Math.min(r.height, window.innerHeight);
+        if (area > bestArea) { bestArea = area; best = m; }
+      }
+      return best;
+    }
 
     const closeBtn = document.querySelector('button[aria-label*="close" i],button[aria-label*="fechar" i],[data-testid*="close" i]');
     if (closeBtn && isVisible(closeBtn)) {
