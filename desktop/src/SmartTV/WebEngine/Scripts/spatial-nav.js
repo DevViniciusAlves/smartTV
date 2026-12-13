@@ -1,6 +1,6 @@
 // SmartTV Spatial Navigation Engine for Streaming Web Apps (Netflix, Prime Video, Disney+, Max)
 (function () {
-  if (window.__smartTvSpatialNav) return;
+  if (window.__smartTvSpatialNav && window.__smartTvSpatialNav.v === 3) return;
 
   const FOCUS_CLASS = 'smarttv-dpad-focus';
   const STYLE_ID = 'smarttv-spatial-nav-style';
@@ -61,7 +61,16 @@
       // Ignore tiny or huge full-page wrappers
       if (rect.width > window.innerWidth * 0.95 && rect.height > window.innerHeight * 0.95) continue;
       seen.add(el);
-      result.push(el);
+      // Drop near-duplicate nested targets (row container vs inner link in
+      // episode lists): overlapping rects make focus bounce between them.
+      const overlaps = result.some((o) => {
+        const or = o.getBoundingClientRect();
+        const ix = Math.max(0, Math.min(rect.right, or.right) - Math.max(rect.left, or.left));
+        const iy = Math.max(0, Math.min(rect.bottom, or.bottom) - Math.max(rect.top, or.top));
+        const minArea = Math.min(rect.width * rect.height, or.width * or.height);
+        return minArea > 0 && (ix * iy) / minArea > 0.6;
+      });
+      if (!overlaps) result.push(el);
     }
     return result;
   }
@@ -78,7 +87,7 @@
       currentEl.focus({ preventScroll: true });
     } catch (_) {}
     try {
-      currentEl.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+      currentEl.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'nearest' });
     } catch (_) {
       try {
         currentEl.scrollIntoView();
@@ -276,13 +285,88 @@
     return ok();
   }
 
+  function getClickPoint() {
+    const e = ensureFocus();
+    if (!e) return null;
+    try { e.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'nearest' }); } catch (_) {}
+    const r = e.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), tag: e.tagName };
+  }
+
+  // Fingerprint of "where the user is" used to verify whether an activation
+  // (CDP click) actually changed anything before falling back to synthetic
+  // events — otherwise a successful click could get fired twice.
+  function activationFingerprint() {
+    let v = '';
+    let best = null;
+    let bestArea = -1;
+    for (const el of document.querySelectorAll('video')) {
+      const r = el.getBoundingClientRect();
+      const a = Math.max(0, r.width * r.height);
+      if (a > bestArea) { bestArea = a; best = el; }
+    }
+    if (best) v = (best.paused ? 'p' : 'r') + Math.floor(best.currentTime || 0);
+    const dialogs = document.querySelectorAll('[role="dialog"],[aria-modal="true"]').length;
+    return location.href + '|' + document.title + '|' + dialogs + '|' + v;
+  }
+
+  function beginActivate() {
+    const e = ensureFocus();
+    if (!e) return null;
+    try { e.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'nearest' }); } catch (_) {}
+    const r = e.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    return {
+      x: Math.round(r.left + r.width / 2),
+      y: Math.round(r.top + r.height / 2),
+      tag: e.tagName,
+      fp: activationFingerprint()
+    };
+  }
+
+  function activationChanged(fp) {
+    if (!currentEl || !currentEl.isConnected || !isVisible(currentEl)) return true;
+    return activationFingerprint() !== fp;
+  }
+
+  function fallbackActivate() {
+    const e = ensureFocus();
+    if (!e || !e.isConnected) return false;
+    try { e.focus({ preventScroll: true }); } catch (_) {}
+    const o = { bubbles: true, cancelable: true, composed: true };
+    try { e.dispatchEvent(new PointerEvent('pointerdown', { ...o, pointerType: 'mouse', button: 0, buttons: 1 })); } catch (_) {}
+    try { e.dispatchEvent(new MouseEvent('mousedown', { ...o, button: 0, buttons: 1 })); } catch (_) {}
+    try { e.dispatchEvent(new PointerEvent('pointerup', { ...o, pointerType: 'mouse', button: 0, buttons: 0 })); } catch (_) {}
+    try { e.dispatchEvent(new MouseEvent('mouseup', { ...o, button: 0, buttons: 0 })); } catch (_) {}
+    try { e.dispatchEvent(new MouseEvent('click', { ...o, button: 0, buttons: 0 })); } catch (_) {}
+    if (e.tagName === 'A' && e.href) {
+      try { e.click(); } catch (_) {}
+    }
+    return true;
+  }
+
+  function isInDialogScope() {
+    const dialogs = document.querySelectorAll('[role="dialog"],[aria-modal="true"]');
+    for (const d of dialogs) {
+      if (isVisible(d)) return true;
+    }
+    return false;
+  }
+
   window.__smartTvSpatialNav = {
+    v: 3,
     move,
     ok,
     back,
     inputText,
     backspace,
     enter,
-    ensureFocus
+    ensureFocus,
+    getClickPoint,
+    beginActivate,
+    activationChanged,
+    fallbackActivate,
+    isInDialogScope
   };
 })();

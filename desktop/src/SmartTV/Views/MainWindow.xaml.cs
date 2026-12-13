@@ -62,6 +62,11 @@ public partial class MainWindow : Window
         Closing += MainWindow_Closing;
         LocationChanged += (_, _) => _hud.SyncBounds(this);
         SizeChanged += (_, _) => _hud.SyncBounds(this);
+        StateChanged += (_, _) =>
+        {
+            if (WindowState == WindowState.Minimized) _hud.Hide();
+            else { _hud.Show(); _hud.SyncBounds(this); }
+        };
 
         BuildStreamingCards();
         WireServiceEvents();
@@ -777,7 +782,11 @@ public partial class MainWindow : Window
         if (_currentView == "stream")
         {
             string? text = args.GetPayloadString("text");
-            await WebViewHost.SendNavigationActionAsync(action, text);
+            bool handled = await WebViewHost.SendNavigationActionAsync(action, text);
+            if (!handled && action == "OK")
+            {
+                _ = _relayClient.SendFeedbackAsync("error", "O botão OK não ativou o item em foco");
+            }
         }
         else
         {
@@ -858,14 +867,16 @@ public partial class MainWindow : Window
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.F && Keyboard.FocusedElement is not TextBox)
+        // In stream view the page-level JS listener owns F/F11 (typing-aware);
+        // handling them here too toggled the menu twice per press.
+        if (_currentView == "home" && e.Key == Key.F && Keyboard.FocusedElement is not TextBox)
         {
             _hud.ToggleQuickMenu(_activeStream?.Name ?? "SmartTV");
             e.Handled = true;
             return;
         }
 
-        if (e.Key == Key.F11 && Keyboard.FocusedElement is not TextBox)
+        if (_currentView == "home" && e.Key == Key.F11 && Keyboard.FocusedElement is not TextBox)
         {
             ToggleFullscreen();
             e.Handled = true;

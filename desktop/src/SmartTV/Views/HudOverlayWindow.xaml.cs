@@ -1,5 +1,7 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -42,6 +44,26 @@ public partial class HudOverlayWindow : Window
     public void SyncBounds(Window ownerWindow)
     {
         if (ownerWindow == null) return;
+
+        // Physical window rect via GetWindowRect, converted to DIPs. Using
+        // owner Left/Top/ActualWidth during maximize/fullscreen transitions
+        // lags behind (stale or 0 sizes), which left this overlay covering
+        // only part of the screen.
+        var hwnd = new WindowInteropHelper(ownerWindow).Handle;
+        if (hwnd != IntPtr.Zero && GetWindowRect(hwnd, out RECT rect))
+        {
+            var source = PresentationSource.FromVisual(ownerWindow);
+            double scaleX = source?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+            double scaleY = source?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
+            if (scaleX <= 0) scaleX = 1.0;
+            if (scaleY <= 0) scaleY = 1.0;
+            Left = rect.Left / scaleX;
+            Top = rect.Top / scaleY;
+            Width = (rect.Right - rect.Left) / scaleX;
+            Height = (rect.Bottom - rect.Top) / scaleY;
+            return;
+        }
+
         Left = ownerWindow.Left;
         Top = ownerWindow.Top;
         Width = ownerWindow.ActualWidth > 0 ? ownerWindow.ActualWidth : ownerWindow.Width;
@@ -178,4 +200,16 @@ public partial class HudOverlayWindow : Window
         Owner?.Activate();
         QuickMenuAction?.Invoke("CLOSE");
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
 }

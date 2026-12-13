@@ -47,9 +47,18 @@
     return true;
   }
 
+  let lastSeekAt = 0;
+
   function seek(deltaSeconds) {
     const video = findActiveVideo();
-    if (video && Number.isFinite(video.currentTime)) {
+    // Rapid direct currentTime sets on MSE streams (Netflix) corrupt the
+    // buffered range and surface as playback error D7375. Coalesce bursts
+    // and never seek while a previous seek is still pending.
+    if (!video || video.seeking) return false;
+    const now = Date.now();
+    if (now - lastSeekAt < 350) return false;
+    lastSeekAt = now;
+    if (Number.isFinite(video.currentTime)) {
       const duration = Number.isFinite(video.duration) ? video.duration : Infinity;
       const target = Math.max(0, Math.min(duration, video.currentTime + deltaSeconds));
       video.currentTime = target;
@@ -119,6 +128,11 @@
     playPause,
     rewind: () => seek(-10),
     forward: () => seek(10),
+    seekBy: (deltaSeconds) => seek(deltaSeconds),
+    currentTime: () => {
+      const v = findActiveVideo();
+      return v && Number.isFinite(v.currentTime) ? v.currentTime : -1;
+    },
     ensureFullscreen,
     isPlayerActive,
     findButtonPoint,
