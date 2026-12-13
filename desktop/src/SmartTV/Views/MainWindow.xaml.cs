@@ -570,7 +570,7 @@ public partial class MainWindow : Window
     {
         string action = args.Action.ToUpperInvariant();
 
-        if (action != "TOGGLE_INPUT_LOCK" && action != "MINIMIZE_WINDOW" && !_inputLockService.IsLocked)
+        if (action != "TOGGLE_INPUT_LOCK" && action != "MINIMIZE_WINDOW" && action != "MOUSE_MOVE" && action != "MOUSE_CLICK" && action != "SHOW_WINDOW" && !_inputLockService.IsLocked)
         {
             _inputLockService.Lock("Modo Controle ativo");
         }
@@ -656,24 +656,33 @@ public partial class MainWindow : Window
             case "SHUTDOWN_PC":
                 int seconds = args.GetPayloadInt("seconds") ?? 1800;
                 string label = args.GetPayloadString("label") ?? $"{seconds / 60} min";
+                string shutdownExe = System.IO.Path.Combine(Environment.SystemDirectory, "shutdown.exe");
                 try
                 {
                     // Cancel any previous timer first so the new timer applies cleanly
                     System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
                     {
-                        FileName = "shutdown.exe",
+                        FileName = shutdownExe,
                         Arguments = "-a",
                         CreateNoWindow = true,
                         UseShellExecute = false
                     })?.WaitForExit(1500);
 
-                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    // "Agora" (-t 0) also gets /f so an open app dialog cannot hold the shutdown
+                    string shutdownArgs = seconds <= 0 ? "-s -f -t 0" : $"-s -t {Math.Max(0, seconds)}";
+                    var shutdownProc = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
                     {
-                        FileName = "shutdown.exe",
-                        Arguments = $"-s -t {Math.Max(0, seconds)}",
+                        FileName = shutdownExe,
+                        Arguments = shutdownArgs,
                         CreateNoWindow = true,
                         UseShellExecute = false
                     });
+                    shutdownProc?.WaitForExit(3000);
+                    if (shutdownProc is { HasExited: true, ExitCode: not 0 })
+                    {
+                        throw new InvalidOperationException($"shutdown.exe retornou {shutdownProc.ExitCode}");
+                    }
+                    shutdownProc?.Dispose();
 
                     string msg = seconds <= 0
                         ? "Desligando o PC agora..."
@@ -684,6 +693,7 @@ public partial class MainWindow : Window
                 catch (Exception ex)
                 {
                     _hud.ShowToast($"Erro ao agendar desligamento: {ex.Message}", "error");
+                    _ = _relayClient.SendFeedbackAsync("error", $"Erro ao desligar o PC: {ex.Message}");
                 }
                 return;
             case "CANCEL_SHUTDOWN":
@@ -702,6 +712,7 @@ public partial class MainWindow : Window
                 catch (Exception ex)
                 {
                     _hud.ShowToast($"Erro ao cancelar desligamento: {ex.Message}", "error");
+                    _ = _relayClient.SendFeedbackAsync("error", $"Erro ao cancelar desligamento: {ex.Message}");
                 }
                 return;
             case "EXIT_APP":
@@ -746,6 +757,20 @@ public partial class MainWindow : Window
                         _hud.ShowToast("Erro ao trocar saída de som", "error");
                     }
                 }
+                return;
+            case "MOUSE_MOVE":
+                MouseControlService.MoveRelative(args.GetPayloadInt("dx") ?? 0, args.GetPayloadInt("dy") ?? 0);
+                return;
+            case "MOUSE_CLICK":
+                MouseControlService.Click(args.GetPayloadString("button"));
+                return;
+            case "SHOW_WINDOW":
+                if (WindowState == WindowState.Minimized)
+                {
+                    WindowState = WindowState.Normal;
+                }
+                Show();
+                Activate();
                 return;
         }
 

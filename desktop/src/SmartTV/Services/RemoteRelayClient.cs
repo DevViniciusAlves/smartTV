@@ -402,9 +402,10 @@ public sealed class RemoteRelayClient : IAsyncDisposable, IDisposable
 
                 case "PHONE_DISCONNECTED":
                 {
-                    var phoneId = GetString(root, "phoneId");
-                    if (!string.IsNullOrWhiteSpace(phoneId))
-                        FeedbackRaised?.Invoke("info", "Controle remoto desconectado.");
+                    // Routine on iOS: the PWA is suspended whenever the phone
+                    // app is closed/backgrounded. The TV stays registered and
+                    // the phone reattaches via AUTH_RECONNECT on return, so
+                    // this must not toast on the TV screen mid-stream.
                     break;
                 }
 

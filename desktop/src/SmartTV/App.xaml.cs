@@ -171,6 +171,15 @@ public partial class App : System.Windows.Application
                     });
                 }
                 return;
+            case "MOUSE_MOVE":
+                MouseControlService.MoveRelative(args.GetPayloadInt("dx") ?? 0, args.GetPayloadInt("dy") ?? 0);
+                return;
+            case "MOUSE_CLICK":
+                MouseControlService.Click(args.GetPayloadString("button"));
+                return;
+            case "SHOW_WINDOW":
+                Dispatcher.BeginInvoke(ShowOrCreateMainWindow);
+                return;
             case "EXIT_APP":
                 Dispatcher.BeginInvoke(() => Shutdown(0));
                 return;

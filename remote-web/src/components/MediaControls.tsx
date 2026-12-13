@@ -12,6 +12,8 @@ import {
   Power,
   Maximize2,
   Minimize2,
+  SkipForward,
+  FastForward,
 } from "lucide-react";
 import { RemoteAction } from "@/lib/protocol";
 
@@ -142,6 +144,28 @@ export function MediaControls({
         >
           <Volume2 className="h-5 w-5" />
           <span>Vol +</span>
+        </button>
+      </div>
+
+      {/* Row 2.5: Próximo Episódio & Pular Abertura */}
+      <div className="grid grid-cols-2 gap-1.5">
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={handleTap("NEXT_EPISODE")}
+          className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-sky-950/60 border border-sky-500/40 text-xs font-medium text-sky-300 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
+        >
+          <SkipForward className="h-4 w-4" />
+          <span>Próx. Episódio</span>
+        </button>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={handleTap("SKIP_INTRO")}
+          className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-sky-950/60 border border-sky-500/40 text-xs font-medium text-sky-300 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
+        >
+          <FastForward className="h-4 w-4" />
+          <span>Pular Abertura</span>
         </button>
       </div>
 

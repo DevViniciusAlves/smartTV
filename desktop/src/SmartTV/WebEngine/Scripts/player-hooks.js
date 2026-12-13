@@ -1,4 +1,5 @@
-// SmartTV Media Player Hooks (Play/Pause, Rewind -10s, Forward +10s, Fullscreen)
+// SmartTV Media Player Hooks (Play/Pause, Rewind -10s, Forward +10s, Fullscreen,
+// Skip Intro / Next Episode button detection by visible label text)
 (function () {
   if (window.__smartTvPlayer) return;
 
@@ -19,6 +20,16 @@
       }
     }
     return best;
+  }
+
+  // True only inside the real player: a large UNMUTED video. Browse-page hero
+  // previews and modal trailers are muted, so D-pad arrows keep navigating
+  // there instead of seeking. A paused player video still counts.
+  function isPlayerActive() {
+    const v = findActiveVideo();
+    if (!v || v.muted) return false;
+    const r = v.getBoundingClientRect();
+    return r.width >= window.innerWidth * 0.55 && r.height >= window.innerHeight * 0.45;
   }
 
   function playPause() {
@@ -62,10 +73,55 @@
     } catch (_) {}
   }
 
+  // Stream-agnostic label matching (PT/EN/ES) for the overlays every service
+  // renders over the player: Netflix, Prime Video, Disney+ and Max.
+  const ACTION_PATTERNS = {
+    skipIntro: /pular\s+(a\s+)?(abertura|introdu[cç][aã]o|intro)|skip\s+(intro|opening)|saltar\s+(introducci[oó]n|apertura|intro)/i,
+    nextEpisode: /pr[oó]ximo\s+(epis[oó]dio|cap[ií]tulo)|epis[oó]dio\s+seguinte|next\s+episode|siguiente\s+(episodio|cap[ií]tulo)|episodio\s+siguiente/i
+  };
+
+  function isVisibleElement(e) {
+    const r = e.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return false;
+    const st = getComputedStyle(e);
+    return st.display !== 'none' && st.visibility !== 'hidden' && parseFloat(st.opacity) >= 0.1;
+  }
+
+  function findActionElement(kind) {
+    if (!isPlayerActive()) return null;
+    const re = ACTION_PATTERNS[kind];
+    if (!re) return null;
+    const els = document.querySelectorAll('button, a, [role="button"]');
+    for (const el of els) {
+      const label = ((el.innerText || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.title || '')).replace(/\s+/g, ' ').trim();
+      if (label && re.test(label) && isVisibleElement(el)) return el;
+    }
+    return null;
+  }
+
+  function findButtonPoint(kind) {
+    const el = findActionElement(kind);
+    if (!el) return null;
+    try { el.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'nearest' }); } catch (_) {}
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+  }
+
+  function clickButton(kind) {
+    const el = findActionElement(kind);
+    if (!el) return false;
+    el.click();
+    return true;
+  }
+
   window.__smartTvPlayer = {
     playPause,
     rewind: () => seek(-10),
     forward: () => seek(10),
-    ensureFullscreen
+    ensureFullscreen,
+    isPlayerActive,
+    findButtonPoint,
+    clickButton
   };
 })();

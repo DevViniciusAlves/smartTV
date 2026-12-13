@@ -13,6 +13,7 @@ import {
   XCircle,
   Speaker,
   Loader2,
+  Monitor,
 } from "lucide-react";
 import { AudioOutput, ConnectionStatus } from "@/lib/protocol";
 
@@ -28,6 +29,7 @@ interface StatusBarProps {
   onShutdownPc?: (seconds: number, label: string) => void;
   onCancelShutdown?: () => void;
   onWakePc?: () => void;
+  onOpenWindow?: () => void;
   onRequestAudioOutputs?: () => void;
   onSetAudioOutput?: (deviceId: string) => void;
 }
@@ -93,9 +95,11 @@ export function StatusBar({
   onWakePc,
   onRequestAudioOutputs,
   onSetAudioOutput,
+  onOpenWindow,
 }: StatusBarProps) {
   const meta = getStatusMeta(status);
   const [shutdownModalOpen, setShutdownModalOpen] = useState(false);
+  const [disconnectModalOpen, setDisconnectModalOpen] = useState(false);
   const [audioModalOpen, setAudioModalOpen] = useState(false);
   const [audioLoading, setAudioLoading] = useState(false);
   const [audioTimedOut, setAudioTimedOut] = useState(false);
@@ -169,7 +173,7 @@ export function StatusBar({
           </button>
           <button
             type="button"
-            onClick={onUnpair}
+            onClick={() => setDisconnectModalOpen(true)}
             aria-label="Desparear ou trocar TV"
             title="Desparear / Trocar TV"
             className="flex h-8 w-8 items-center justify-center rounded-xl bg-remote-elevated border border-remote-border text-zinc-300 hover:text-rose-300 hover:border-rose-500/30 active:scale-95 transition"
@@ -215,6 +219,19 @@ export function StatusBar({
           )}
         </div>
 
+        <div className="flex items-center gap-1.5">
+          {status !== "TV_OFFLINE" && (
+            <button
+              type="button"
+              onClick={() => onOpenWindow?.()}
+              aria-label="Abrir SmartTV no PC"
+              title="Abrir a tela do SmartTV no PC"
+              className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg bg-sky-950/60 border border-sky-500/40 px-2.5 text-[11px] font-semibold text-sky-300 hover:bg-sky-950/80 active:scale-95 transition"
+            >
+              <Monitor className="h-3.5 w-3.5" />
+              <span>Abrir SmartTV</span>
+            </button>
+          )}
         {status === "TV_OFFLINE" ? (
           <button
             type="button"
@@ -239,6 +256,7 @@ export function StatusBar({
             <span>Desligar PC</span>
           </button>
         )}
+        </div>
       </div>
 
       {shutdownModalOpen && (
@@ -414,6 +432,50 @@ export function StatusBar({
                 className="w-full rounded-xl bg-remote-elevated border border-remote-border py-2 text-xs font-medium text-zinc-300 active:scale-95 transition"
               >
                 Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {disconnectModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-5 backdrop-blur-sm"
+          onClick={() => setDisconnectModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-xs rounded-2xl bg-remote-surface border border-remote-border p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2 text-rose-300">
+              <Unlink className="h-5 w-5" />
+              <h3 className="text-base font-semibold text-white">
+                Desconectar controle
+              </h3>
+            </div>
+            <p className="mt-2 text-sm text-zinc-300">
+              Tem certeza que deseja desconectar o controle?
+            </p>
+            <p className="mt-1 text-xs text-zinc-400">
+              Será necessário parear novamente com o código de 6 dígitos
+              exibido na TV.
+            </p>
+            <div className="mt-4 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setDisconnectModalOpen(false)}
+                className="rounded-xl bg-remote-elevated border border-remote-border py-2.5 text-xs font-medium text-zinc-200 active:scale-95 transition"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onUnpair();
+                  setDisconnectModalOpen(false);
+                }}
+                className="rounded-xl bg-rose-600 py-2.5 text-xs font-semibold text-white hover:bg-rose-500 active:scale-95 transition"
+              >
+                Desconectar
               </button>
             </div>
           </div>

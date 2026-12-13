@@ -112,10 +112,19 @@
     "CHECK_UPDATES",
     "LIST_AUDIO_OUTPUTS",
     "SET_AUDIO_OUTPUT",
+    "SHOW_WINDOW",
+    "SKIP_INTRO",
+    "NEXT_EPISODE",
     "EXIT_APP"
   ],
   "audioOutputs": [
     "{ id, name, isDefault } — delivered inside TV_STATE.state.audioOutputs, populated on demand by LIST_AUDIO_OUTPUTS",
     "SET_AUDIO_OUTPUT payload: { deviceId }"
+  ],
+  "playerAndMouse": [
+    "LEFT/RIGHT seek -10s/+10s (cumulative) while a large unmuted player video is active; otherwise spatial navigation",
+    "SKIP_INTRO / NEXT_EPISODE click the visible player overlay button by label text (PT/EN/ES), CDP click with .click() fallback",
+    "SHOW_WINDOW opens/restores the SmartTV window (works from tray background)",
+    "MOUSE_MOVE payload: { dx, dy } relative OS cursor move; MOUSE_CLICK payload: { button: left|right }"
   ]
 }

@@ -80,6 +80,9 @@ export type RemoteAction =
   | "CHECK_UPDATES"
   | "LIST_AUDIO_OUTPUTS"
   | "SET_AUDIO_OUTPUT"
+  | "SHOW_WINDOW"
+  | "SKIP_INTRO"
+  | "NEXT_EPISODE"
   | "EXIT_APP";
 
 /** A single Windows audio render endpoint, as reported by the desktop. */

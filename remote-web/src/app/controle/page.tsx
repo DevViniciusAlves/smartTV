@@ -287,6 +287,10 @@ function ControleContent() {
           sendAction("SET_AUDIO_OUTPUT", { deviceId });
           showToast("Alterando saída de som...");
         }}
+        onOpenWindow={() => {
+          sendAction("SHOW_WINDOW");
+          showToast("Abrindo SmartTV no PC...");
+        }}
       />
 
       {/* Toast Feedback */}

@@ -230,10 +230,12 @@ public sealed class WebViewHost : UserControl, IDisposable
                     break;
                 case "LEFT":
                     if (isYoutubeTv) await DispatchCdpKeyAsync("ArrowLeft", 37);
+                    else if (await IsPlayerActiveAsync()) await ExecAsync("window.__smartTvPlayer && window.__smartTvPlayer.rewind();");
                     else await ExecAsync("window.__smartTvSpatialNav && window.__smartTvSpatialNav.move('LEFT');");
                     break;
                 case "RIGHT":
                     if (isYoutubeTv) await DispatchCdpKeyAsync("ArrowRight", 39);
+                    else if (await IsPlayerActiveAsync()) await ExecAsync("window.__smartTvPlayer && window.__smartTvPlayer.forward();");
                     else await ExecAsync("window.__smartTvSpatialNav && window.__smartTvSpatialNav.move('RIGHT');");
                     break;
                 case "OK":
@@ -278,6 +280,12 @@ public sealed class WebViewHost : UserControl, IDisposable
                 case "FORWARD":
                     if (isYoutubeTv) await DispatchCdpKeyAsync("ArrowRight", 39);
                     else await ExecAsync("window.__smartTvPlayer && window.__smartTvPlayer.forward();");
+                    break;
+                case "SKIP_INTRO":
+                    await ClickPlayerButtonAsync("skipIntro");
+                    break;
+                case "NEXT_EPISODE":
+                    await ClickPlayerButtonAsync("nextEpisode");
                     break;
                 case "TEXT_INPUT":
                     if (!string.IsNullOrEmpty(payload))
@@ -359,6 +367,35 @@ public sealed class WebViewHost : UserControl, IDisposable
         await core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", upJson);
     }
 
+    private async Task<bool> IsPlayerActiveAsync()
+    {
+        try
+        {
+            string raw = await ExecAsync("window.__smartTvPlayer && window.__smartTvPlayer.isPlayerActive ? String(window.__smartTvPlayer.isPlayerActive()) : 'false'");
+            return raw != null && raw.Contains("true");
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private async Task ClickPlayerButtonAsync(string kind)
+    {
+        string ptJson = await ExecAsync($"window.__smartTvPlayer ? JSON.stringify(window.__smartTvPlayer.findButtonPoint('{kind}')) : 'null'");
+        if (TryParseClickPoint(ptJson, out double clickX, out double clickY))
+        {
+            // Real trusted Chromium CDP mouse click at the button's center
+            await DispatchCdpMouseClickAsync(clickX, clickY);
+            await Task.Delay(250);
+            await ExecAsync("window.__smartTvSpatialNav && window.__smartTvSpatialNav.ensureFocus();");
+        }
+        else
+        {
+            await ExecAsync($"window.__smartTvPlayer && window.__smartTvPlayer.clickButton('{kind}');");
+        }
+    }
+
     private Task<string> ExecAsync(string script)
     {
         return _webView.CoreWebView2.ExecuteScriptAsync(script);
@@ -392,7 +429,7 @@ public sealed class WebViewHost : UserControl, IDisposable
 (function(){if(window.__smartTvPolish)return;try{Object.defineProperty(document,'hidden',{get:()=>false,configurable:true});Object.defineProperty(document,'visibilityState',{get:()=>'visible',configurable:true});}catch(_){}const id='smarttv-polish-style';function inj(){if(document.getElementById(id))return;const s=document.createElement('style');s.id=id;s.textContent='html,body{scrollbar-width:none!important;-ms-overflow-style:none!important;}::-webkit-scrollbar{display:none!important;width:0!important;height:0!important;}html.smarttv-cursor-hidden,html.smarttv-cursor-hidden *{cursor:none!important;}';(document.head||document.documentElement).appendChild(s);}if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',inj,{once:true});else inj();window.__smartTvPolish={setCursorHidden(h){inj();document.documentElement.classList.toggle('smarttv-cursor-hidden',!!h);}};})();";
 
     private const string FallbackPlayerHooksJs = @"
-(function(){if(window.__smartTvPlayer)return;function fv(){const vs=Array.from(document.querySelectorAll('video'));if(!vs.length)return null;return vs.sort((a,b)=>((!b.paused?1e6:0)+b.clientWidth*b.clientHeight)-((!a.paused?1e6:0)+a.clientWidth*a.clientHeight))[0];}function playPause(){const v=fv();if(v){if(v.paused)v.play().catch(()=>{});else v.pause();return true;}document.dispatchEvent(new KeyboardEvent('keydown',{key:' ',code:'Space',keyCode:32,bubbles:true}));return true;}function seek(d){const v=fv();if(v&&Number.isFinite(v.currentTime)){v.currentTime=Math.max(0,Math.min(Number.isFinite(v.duration)?v.duration:Infinity,v.currentTime+d));return true;}return false;}window.__smartTvPlayer={playPause,rewind:()=>seek(-10),forward:()=>seek(10)};})();";
+(function(){if(window.__smartTvPlayer)return;function fv(){const vs=Array.from(document.querySelectorAll('video'));if(!vs.length)return null;let best=vs[0],bs=-1;for(const v of vs){const r=v.getBoundingClientRect(),a=Math.max(0,r.width*r.height)+(!v.paused?1e6:0);if(a>bs){bs=a;best=v;}}return best;}function playPause(){const v=fv();if(v){if(v.paused)v.play().catch(()=>{});else v.pause();return true;}document.dispatchEvent(new KeyboardEvent('keydown',{key:' ',code:'Space',keyCode:32,bubbles:true}));return true;}function seek(d){const v=fv();if(v&&Number.isFinite(v.currentTime)){const t=Math.max(0,Math.min(Number.isFinite(v.duration)?v.duration:Infinity,v.currentTime+d));v.currentTime=t;return true;}const k=d<0?'ArrowLeft':'ArrowRight';document.dispatchEvent(new KeyboardEvent('keydown',{key:k,code:k,keyCode:d<0?37:39,bubbles:true}));return true;}function isPlayerActive(){const v=fv();if(!v||v.muted)return false;const r=v.getBoundingClientRect();return r.width>=innerWidth*0.55&&r.height>=innerHeight*0.45;}const P={skipIntro:/pular\s+(a\s+)?(abertura|introdu[cç][aã]o|intro)|skip\s+(intro|opening)|saltar\s+(introducci[oó]n|apertura|intro)/i,nextEpisode:/pr[oó]ximo\s+(epis[oó]dio|cap[ií]tulo)|epis[oó]dio\s+seguinte|next\s+episode|siguiente\s+(episodio|cap[ií]tulo)|episodio\s+siguiente/i};function vis(e){const r=e.getBoundingClientRect();if(r.width<=0||r.height<=0)return false;const s=getComputedStyle(e);return s.display!=='none'&&s.visibility!=='hidden'&&parseFloat(s.opacity)>=0.1;}function fae(k){if(!isPlayerActive())return null;const re=P[k];if(!re)return null;for(const el of document.querySelectorAll('button, a, [role=""button""]')){const t=(((el.innerText||'')+' '+(el.getAttribute('aria-label')||'')+' '+(el.title||'')).replace(/\s+/g,' ').trim());if(t&&re.test(t)&&vis(el))return el;}return null;}function fbp(k){const el=fae(k);if(!el)return null;try{el.scrollIntoView({behavior:'instant',block:'nearest',inline:'nearest'});}catch(_){}const r=el.getBoundingClientRect();return r.width>0&&r.height>0?{x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}:null;}function cb(k){const el=fae(k);if(!el)return false;el.click();return true;}window.__smartTvPlayer={playPause,rewind:()=>seek(-10),forward:()=>seek(10),isPlayerActive,findButtonPoint:fbp,clickButton:cb};})();";
 
     private const string FallbackSpatialNavJs = @"
 (function(){

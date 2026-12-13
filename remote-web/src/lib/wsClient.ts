@@ -38,15 +38,37 @@ export class RemoteWsClient {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private wakingTimer: ReturnType<typeof setTimeout> | null = null;
   private manuallyClosed = false;
+  private lastHiddenAt: number | null = null;
+  private lastMessageAt = Date.now();
 
   constructor(callbacks: WsClientCallbacks) {
     this.callbacks = callbacks;
 
     if (typeof window !== "undefined") {
       const handleInstantResume = () => {
+        if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+          this.lastHiddenAt = Date.now();
+          return;
+        }
         if (this.manuallyClosed || !this.pairing) return;
-        if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+
+        const hiddenForMs = this.lastHiddenAt ? Date.now() - this.lastHiddenAt : 0;
+        this.lastHiddenAt = null;
+
+        // iOS suspends PWAs with the socket half-dead: readyState can still
+        // report OPEN after resume while the TCP connection is gone, so the
+        // closed check alone never reconnects. Force a fresh socket when the
+        // page was hidden for a while or no frame arrived recently.
+        const socketStale =
+          this.ws?.readyState === WebSocket.OPEN &&
+          Date.now() - this.lastMessageAt > 20000;
+
+        if (
+          !this.ws ||
+          this.ws.readyState !== WebSocket.OPEN ||
+          hiddenForMs > 8000 ||
+          socketStale
+        ) {
           if (this.reconnectTimer) {
             clearTimeout(this.reconnectTimer);
             this.reconnectTimer = null;
@@ -208,6 +230,7 @@ export class RemoteWsClient {
         this.wakingTimer = null;
       }
       this.reconnectAttempt = 0;
+      this.lastMessageAt = Date.now();
 
       const deviceName = getDeviceName();
 
@@ -230,6 +253,7 @@ export class RemoteWsClient {
     };
 
     socket.onmessage = (event) => {
+      this.lastMessageAt = Date.now();
       try {
         const msg = JSON.parse(String(event.data)) as RelayToPhoneMessage;
         this.handleMessage(msg);
