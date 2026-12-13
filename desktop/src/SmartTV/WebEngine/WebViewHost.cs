@@ -426,38 +426,33 @@ public sealed class WebViewHost : UserControl, IDisposable
 
     private async Task SeekAsync(int deltaSeconds, string key, int keyCode)
     {
-        // Coalesce rapid repeats (double-tap sides = one 10s seek). Direct
-        // currentTime writes back-to-back on MSE streams surfaced as Netflix
-        // error D7375; the trusted arrow key lets each player's own seek
-        // pipeline handle it like a physical keyboard.
+        // Anti-D7375 seek: ONE trusted arrow key per interval, dispatched
+        // only while the video is not already seeking. Issuing a second
+        // seek into a pending MSE seek (JS verify-and-retry did exactly
+        // that) is what surfaced as Netflix error D7375. No JS fallback
+        // seek after dispatch — the native arrow is the only seek.
         long now = Environment.TickCount64;
-        if (now - _lastSeekAtMs < 600) return;
+        if (now - _lastSeekAtMs < 1200) return;
         _lastSeekAtMs = now;
 
-        double before = await GetPlayerCurrentTimeAsync();
+        for (int i = 0; i < 10; i++)
+        {
+            bool seeking = false;
+            try
+            {
+                string raw = await ExecAsync("window.__smartTvPlayer && window.__smartTvPlayer.isSeeking ? String(window.__smartTvPlayer.isSeeking()) : 'false'");
+                seeking = raw != null && raw.Contains("true");
+            }
+            catch
+            {
+                break;
+            }
+            if (!seeking) break;
+            await Task.Delay(250);
+        }
+
+        _ = deltaSeconds; // native arrow keys carry the direction; delta kept for call-site clarity
         await DispatchCdpKeyAsync(key, keyCode);
-        await Task.Delay(400);
-
-        double after = await GetPlayerCurrentTimeAsync();
-        if (before >= 0 && after >= 0 && Math.Abs(after - before - deltaSeconds) > 2.0)
-        {
-            // Player ignored the arrow key - fall back to the guarded JS seek
-            await ExecAsync($"window.__smartTvPlayer && window.__smartTvPlayer.seekBy && window.__smartTvPlayer.seekBy({deltaSeconds});");
-        }
-    }
-
-    private async Task<double> GetPlayerCurrentTimeAsync()
-    {
-        try
-        {
-            string raw = await ExecAsync("window.__smartTvPlayer && window.__smartTvPlayer.currentTime ? String(window.__smartTvPlayer.currentTime()) : '-1'");
-            var inner = JsonSerializer.Deserialize<string>(raw);
-            return double.TryParse(inner, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : -1;
-        }
-        catch
-        {
-            return -1;
-        }
     }
 
     private static bool TryParseActivatePoint(string rawResult, out double x, out double y, out string fingerprint)
@@ -522,11 +517,11 @@ public sealed class WebViewHost : UserControl, IDisposable
 (function(){if(window.__smartTvPolish)return;try{Object.defineProperty(document,'hidden',{get:()=>false,configurable:true});Object.defineProperty(document,'visibilityState',{get:()=>'visible',configurable:true});}catch(_){}const id='smarttv-polish-style';function inj(){if(document.getElementById(id))return;const s=document.createElement('style');s.id=id;s.textContent='html,body{scrollbar-width:none!important;-ms-overflow-style:none!important;}::-webkit-scrollbar{display:none!important;width:0!important;height:0!important;}html.smarttv-cursor-hidden,html.smarttv-cursor-hidden *{cursor:none!important;}';(document.head||document.documentElement).appendChild(s);}if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',inj,{once:true});else inj();window.__smartTvPolish={setCursorHidden(h){inj();document.documentElement.classList.toggle('smarttv-cursor-hidden',!!h);}};})();";
 
     private const string FallbackPlayerHooksJs = @"
-(function(){if(window.__smartTvPlayer)return;function fv(){const vs=Array.from(document.querySelectorAll('video'));if(!vs.length)return null;let best=vs[0],bs=-1;for(const v of vs){const r=v.getBoundingClientRect(),a=Math.max(0,r.width*r.height)+(!v.paused?1e6:0);if(a>bs){bs=a;best=v;}}return best;}function playPause(){const v=fv();if(v){if(v.paused)v.play().catch(()=>{});else v.pause();return true;}document.dispatchEvent(new KeyboardEvent('keydown',{key:' ',code:'Space',keyCode:32,bubbles:true}));return true;}let lastSeekAt=0;function seek(d){const v=fv();if(!v||v.seeking)return false;const now=Date.now();if(now-lastSeekAt<350)return false;lastSeekAt=now;if(Number.isFinite(v.currentTime)){const t=Math.max(0,Math.min(Number.isFinite(v.duration)?v.duration:Infinity,v.currentTime+d));v.currentTime=t;return true;}const k=d<0?'ArrowLeft':'ArrowRight';document.dispatchEvent(new KeyboardEvent('keydown',{key:k,code:k,keyCode:d<0?37:39,bubbles:true}));return true;}function isPlayerActive(){const v=fv();if(!v||v.muted)return false;const r=v.getBoundingClientRect();return r.width>=innerWidth*0.55&&r.height>=innerHeight*0.45;}const P={skipIntro:/pular\s+(a\s+)?(abertura|introdu[cç][aã]o|intro)|skip\s+(intro|opening)|saltar\s+(introducci[oó]n|apertura|intro)/i,nextEpisode:/pr[oó]ximo\s+(epis[oó]dio|cap[ií]tulo)|epis[oó]dio\s+seguinte|next\s+episode|siguiente\s+(episodio|cap[ií]tulo)|episodio\s+siguiente/i};function vis(e){const r=e.getBoundingClientRect();if(r.width<=0||r.height<=0)return false;const s=getComputedStyle(e);return s.display!=='none'&&s.visibility!=='hidden'&&parseFloat(s.opacity)>=0.1;}function fae(k){if(!isPlayerActive())return null;const re=P[k];if(!re)return null;for(const el of document.querySelectorAll('button, a, [role=""button""]')){const t=(((el.innerText||'')+' '+(el.getAttribute('aria-label')||'')+' '+(el.title||'')).replace(/\s+/g,' ').trim());if(t&&re.test(t)&&vis(el))return el;}return null;}function fbp(k){const el=fae(k);if(!el)return null;try{el.scrollIntoView({behavior:'instant',block:'nearest',inline:'nearest'});}catch(_){}const r=el.getBoundingClientRect();return r.width>0&&r.height>0?{x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}:null;}function cb(k){const el=fae(k);if(!el)return false;el.click();return true;}window.__smartTvPlayer={playPause,rewind:()=>seek(-10),forward:()=>seek(10),seekBy:(d)=>seek(d),currentTime:()=>{const v=fv();return v&&Number.isFinite(v.currentTime)?v.currentTime:-1;},isPlayerActive,findButtonPoint:fbp,clickButton:cb};})();";
+(function(){if(window.__smartTvPlayer)return;function fv(){const vs=Array.from(document.querySelectorAll('video'));if(!vs.length)return null;let best=vs[0],bs=-1;for(const v of vs){const r=v.getBoundingClientRect(),a=Math.max(0,r.width*r.height)+(!v.paused?1e6:0);if(a>bs){bs=a;best=v;}}return best;}function playPause(){const v=fv();if(v){if(v.paused)v.play().catch(()=>{});else v.pause();return true;}document.dispatchEvent(new KeyboardEvent('keydown',{key:' ',code:'Space',keyCode:32,bubbles:true}));return true;}let lastSeekAt=0;function seek(d){const v=fv();if(!v||v.seeking)return false;const now=Date.now();if(now-lastSeekAt<350)return false;lastSeekAt=now;if(Number.isFinite(v.currentTime)){const t=Math.max(0,Math.min(Number.isFinite(v.duration)?v.duration:Infinity,v.currentTime+d));v.currentTime=t;return true;}const k=d<0?'ArrowLeft':'ArrowRight';document.dispatchEvent(new KeyboardEvent('keydown',{key:k,code:k,keyCode:d<0?37:39,bubbles:true}));return true;}function isPlayerActive(){const v=fv();if(!v||v.muted)return false;const r=v.getBoundingClientRect();return r.width>=innerWidth*0.55&&r.height>=innerHeight*0.45;}const P={skipIntro:/pular\s+(a\s+)?(abertura|introdu[cç][aã]o|intro)|skip\s+(intro|opening)|saltar\s+(introducci[oó]n|apertura|intro)/i,nextEpisode:/pr[oó]ximo\s+(epis[oó]dio|cap[ií]tulo)|epis[oó]dio\s+seguinte|next\s+episode|siguiente\s+(episodio|cap[ií]tulo)|episodio\s+siguiente/i};function vis(e){const r=e.getBoundingClientRect();if(r.width<=0||r.height<=0)return false;const s=getComputedStyle(e);return s.display!=='none'&&s.visibility!=='hidden'&&parseFloat(s.opacity)>=0.1;}function fae(k){if(!isPlayerActive())return null;const re=P[k];if(!re)return null;for(const el of document.querySelectorAll('button, a, [role=""button""]')){const t=(((el.innerText||'')+' '+(el.getAttribute('aria-label')||'')+' '+(el.title||'')).replace(/\s+/g,' ').trim());if(t&&re.test(t)&&vis(el))return el;}return null;}function fbp(k){const el=fae(k);if(!el)return null;try{el.scrollIntoView({behavior:'instant',block:'nearest',inline:'nearest'});}catch(_){}const r=el.getBoundingClientRect();return r.width>0&&r.height>0?{x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}:null;}function cb(k){const el=fae(k);if(!el)return false;el.click();return true;}window.__smartTvPlayer={playPause,rewind:()=>seek(-10),forward:()=>seek(10),seekBy:(d)=>seek(d),currentTime:()=>{const v=fv();return v&&Number.isFinite(v.currentTime)?v.currentTime:-1;},isSeeking:()=>{const v=fv();return !!(v&&v.seeking);},isPlayerActive,findButtonPoint:fbp,clickButton:cb};})();";
 
     private const string FallbackSpatialNavJs = @"
 (function(){
-  if(window.__smartTvSpatialNav && window.__smartTvSpatialNav.v===3) return;
+  if(window.__smartTvSpatialNav && window.__smartTvSpatialNav.v===4) return;
   const FC='smarttv-dpad-focus', SID='smarttv-spatial-nav-style';
   let cur=null;
 
@@ -559,14 +554,32 @@ public sealed class WebViewHost : UserControl, IDisposable
   }
 
   function getScope(){
-    const sels='[role=dialog],[aria-modal=true],.previewModal--wrapper,.previewModal--container,.detail-modal,[data-testid=modal]';
+    const sels='[role=dialog],[aria-modal=true],.previewModal--wrapper,.previewModal--container,.detail-modal,[data-testid=modal],[data-uia=previewModal]';
     const ms=Array.from(document.querySelectorAll(sels)).filter(m=>{
+      if(!m.isConnected) return false;
       const st=getComputedStyle(m);
       if(st.display==='none'||st.visibility==='hidden'||parseFloat(st.opacity)<0.08) return false;
       const r=m.getBoundingClientRect();
       return r.width>260&&r.height>200;
     });
-    return ms.length ? ms[ms.length-1] : document;
+    if(ms.length) return ms[ms.length-1];
+    // Generic overlay detection for newer modal markup without dialog
+    // semantics: a visible close button inside a large fixed container
+    // that is not the whole page.
+    const closeBtn=document.querySelector('button[aria-label*=close i],button[aria-label*=fechar i],[data-testid*=close i]');
+    if(closeBtn && isVisible(closeBtn)){
+      let p=closeBtn.parentElement;
+      while(p && p!==document.body && p!==document.documentElement){
+        const r=p.getBoundingClientRect();
+        if(r.width>=innerWidth*0.35 && r.height>=innerHeight*0.4 && r.width<innerWidth*0.98){
+          const st=getComputedStyle(p);
+          if(st.position==='fixed'||st.position==='absolute') return p;
+        }
+        if(r.width>=innerWidth*0.98) break;
+        p=p.parentElement;
+      }
+    }
+    return document;
   }
 
   function getScrollable(startEl, vertical){
@@ -594,12 +607,15 @@ public sealed class WebViewHost : UserControl, IDisposable
       '[data-testid*=set-item]',
       '.titleCardList--container',
       '.episodeSelector-container .titleCard-imageWrapper',
+      '[data-uia*=episode i] a',
+      '[class*=episode i] a',
       '[tabindex=""0""]'
     ].join(',');
     const raw=Array.from(sc.querySelectorAll(sel)).filter(isVisible);
     const out=[];
     for(const e of raw){
       const r=e.getBoundingClientRect();
+      if(r.width>innerWidth*0.96 && r.height>innerHeight*0.96) continue;
       // Drop near-duplicate nested targets (row container vs inner link in
       // episode lists): overlapping rects make focus bounce between them.
       const dup=out.some(o=>{
@@ -626,7 +642,10 @@ public sealed class WebViewHost : UserControl, IDisposable
 
   function ensureFocus(){
     const sc=getScope();
-    if(cur && isVisible(cur) && (sc===document || sc.contains(cur))) return cur;
+    if(cur && isVisible(cur) && (sc===document || sc.contains(cur))){
+      const cr=cur.getBoundingClientRect();
+      if(cr.bottom>0 && cr.top<innerHeight && cr.right>0 && cr.left<innerWidth) return cur;
+    }
     const c=getFocusable();
     if(!c.length) return null;
     const pri=c.find(e=>/continuar|assistir|play|reproduzir/i.test((e.innerText||e.getAttribute('aria-label')||'')));
@@ -798,6 +817,6 @@ public sealed class WebViewHost : UserControl, IDisposable
     return false;
   }
   function enter(){ return ok(); }
-  window.__smartTvSpatialNav={v:3,move,ok,getClickPoint,back,inputText,backspace,enter,ensureFocus,beginActivate,activationChanged,fallbackActivate,isInDialogScope};
+  window.__smartTvSpatialNav={v:4,move,ok,getClickPoint,back,inputText,backspace,enter,ensureFocus,beginActivate,activationChanged,fallbackActivate,isInDialogScope};
 })();";
 }

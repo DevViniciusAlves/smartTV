@@ -133,6 +133,10 @@
       const v = findActiveVideo();
       return v && Number.isFinite(v.currentTime) ? v.currentTime : -1;
     },
+    isSeeking: () => {
+      const v = findActiveVideo();
+      return !!(v && v.seeking);
+    },
     ensureFullscreen,
     isPlayerActive,
     findButtonPoint,

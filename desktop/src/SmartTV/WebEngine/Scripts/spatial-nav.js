@@ -1,6 +1,6 @@
 // SmartTV Spatial Navigation Engine for Streaming Web Apps (Netflix, Prime Video, Disney+, Max)
 (function () {
-  if (window.__smartTvSpatialNav && window.__smartTvSpatialNav.v === 3) return;
+  if (window.__smartTvSpatialNav && window.__smartTvSpatialNav.v === 4) return;
 
   const FOCUS_CLASS = 'smarttv-dpad-focus';
   const STYLE_ID = 'smarttv-spatial-nav-style';
@@ -34,6 +34,33 @@
     return rect.width >= 16 && rect.height >= 16;
   }
 
+  function getScope() {
+    const sels = '[role="dialog"],[aria-modal="true"],.previewModal--wrapper,.previewModal--container,.detail-modal,[data-testid="modal"]';
+    const modals = Array.from(document.querySelectorAll(sels)).filter((m) => {
+      if (!m.isConnected) return false;
+      const st = window.getComputedStyle(m);
+      if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) < 0.08) return false;
+      const r = m.getBoundingClientRect();
+      return r.width > 260 && r.height > 200;
+    });
+    if (modals.length) return modals[modals.length - 1];
+
+    const closeBtn = document.querySelector('button[aria-label*="close" i],button[aria-label*="fechar" i],[data-testid*="close" i]');
+    if (closeBtn && isVisible(closeBtn)) {
+      let p = closeBtn.parentElement;
+      while (p && p !== document.body && p !== document.documentElement) {
+        const r = p.getBoundingClientRect();
+        if (r.width >= window.innerWidth * 0.35 && r.height >= window.innerHeight * 0.4 && r.width < window.innerWidth * 0.98) {
+          const st = window.getComputedStyle(p);
+          if (st.position === 'fixed' || st.position === 'absolute') return p;
+        }
+        if (r.width >= window.innerWidth * 0.98) break;
+        p = p.parentElement;
+      }
+    }
+    return document;
+  }
+
   function getFocusableElements() {
     const selectors = [
       'a[href]',
@@ -47,11 +74,14 @@
       '[role="tab"]',
       '[tabindex]:not([tabindex="-1"])',
       '.title-card a',
+      '[data-uia*="episode" i] a',
+      '[class*="episode" i] a',
       '[data-testid*="card"]',
       '[data-testid*="tile"]'
     ].join(',');
 
-    const nodes = Array.from(document.querySelectorAll(selectors));
+    const scopeEl = getScope();
+    const nodes = Array.from(scopeEl.querySelectorAll(selectors));
     const seen = new Set();
     const result = [];
     for (const el of nodes) {
@@ -96,7 +126,11 @@
   }
 
   function ensureFocus() {
-    if (currentEl && isVisible(currentEl)) return currentEl;
+    const sc = getScope();
+    if (currentEl && isVisible(currentEl) && (sc === document || sc.contains(currentEl))) {
+      const cr = currentEl.getBoundingClientRect();
+      if (cr.bottom > 0 && cr.top < window.innerHeight && cr.right > 0 && cr.left < window.innerWidth) return currentEl;
+    }
     const candidates = getFocusableElements();
     if (candidates.length === 0) return null;
 
@@ -355,7 +389,7 @@
   }
 
   window.__smartTvSpatialNav = {
-    v: 3,
+    v: 4,
     move,
     ok,
     back,
