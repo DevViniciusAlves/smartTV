@@ -331,6 +331,30 @@ public partial class MainWindow : Window
                 };
             }
 
+            case "kick":
+            {
+                var kickMark = new System.Windows.Shapes.Path
+                {
+                    Data = Geometry.Parse("M1.333 0h8v5.333H12V2.667h2.667V0h8v8H20v2.667h-2.667v2.666H20V16h2.667v8h-8v-2.667H12v-2.666H9.333V24h-8Z"),
+                    Fill = Brushes.Black,
+                    Stretch = Stretch.Uniform
+                };
+                return new Border
+                {
+                    Height = 112,
+                    CornerRadius = new CornerRadius(14),
+                    Background = new SolidColorBrush(Color.FromRgb(83, 252, 24)),
+                    Child = new Viewbox
+                    {
+                        Width = 64,
+                        Height = 64,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Child = kickMark
+                    }
+                };
+            }
+
             default: // max
             {
                 return new Border

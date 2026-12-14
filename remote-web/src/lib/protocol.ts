@@ -1,5 +1,5 @@
 export interface StreamApp {
-  id: "youtube" | "netflix" | "prime" | "disney" | "max";
+  id: "youtube" | "netflix" | "prime" | "disney" | "max" | "kick";
   name: string;
   subtitle: string;
   url: string;
@@ -47,6 +47,14 @@ export const STREAMS: readonly StreamApp[] = [
     url: "https://play.max.com",
     useTvUserAgent: false,
     accentColor: "#002BE7",
+  },
+  {
+    id: "kick",
+    name: "Kick",
+    subtitle: "Ao vivo",
+    url: "https://kick.com",
+    useTvUserAgent: false,
+    accentColor: "#53FC18",
   },
 ] as const;
 

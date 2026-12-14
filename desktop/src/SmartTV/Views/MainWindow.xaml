@@ -144,10 +144,10 @@
                            Foreground="#CBD5E1"
                            Margin="6,0,0,16"/>
 
-                <!-- 5 Streamings Grid -->
+                <!-- 6 Streamings Grid -->
                 <UniformGrid x:Name="StreamsGrid"
                              Grid.Row="2"
-                             Columns="5"
+                             Columns="6"
                              Rows="1"
                              VerticalAlignment="Top"
                              Height="240"/>

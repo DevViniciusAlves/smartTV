@@ -1,6 +1,6 @@
 // SmartTV Spatial Navigation Engine for Streaming Web Apps (Netflix, Prime Video, Disney+, Max)
 (function () {
-  if (window.__smartTvSpatialNav && window.__smartTvSpatialNav.v === 4) return;
+  if (window.__smartTvSpatialNav && window.__smartTvSpatialNav.v === 6) return;
 
   const FOCUS_CLASS = 'smarttv-dpad-focus';
   const STYLE_ID = 'smarttv-spatial-nav-style';
@@ -253,13 +253,21 @@
       'button[aria-label*="Fechar" i]',
       'button[aria-label*="Back" i]',
       'button[aria-label*="Voltar" i]',
-      '[data-testid*="close"]',
+      '[data-testid*="close" i]',
+      '[data-uia*="close" i]',
+      '[role="button"][aria-label*="close" i]',
       '.previewModal-close'
     ].join(',');
 
     const closeBtn = document.querySelector(closeSelectors);
     if (closeBtn && isVisible(closeBtn)) {
-      closeBtn.click();
+      const o = { bubbles: true, cancelable: true, composed: true };
+      try { closeBtn.dispatchEvent(new PointerEvent('pointerdown', { ...o, pointerType: 'mouse', button: 0, buttons: 1 })); } catch (_) {}
+      try { closeBtn.dispatchEvent(new MouseEvent('mousedown', { ...o, button: 0, buttons: 1 })); } catch (_) {}
+      try { closeBtn.dispatchEvent(new PointerEvent('pointerup', { ...o, pointerType: 'mouse', button: 0, buttons: 0 })); } catch (_) {}
+      try { closeBtn.dispatchEvent(new MouseEvent('mouseup', { ...o, button: 0, buttons: 0 })); } catch (_) {}
+      try { closeBtn.dispatchEvent(new MouseEvent('click', { ...o, button: 0, buttons: 0 })); } catch (_) {}
+      try { closeBtn.click(); } catch (_) {}
       return true;
     }
 
@@ -400,8 +408,49 @@
     return false;
   }
 
+  let lastScopeEl = null;
+
+  function watchScopeChanges() {
+    if (window.__smartTvScopeWatch) return;
+    lastScopeEl = getScope();
+    if (lastScopeEl !== document) {
+      setTimeout(() => { try { ensureFocus(); } catch (_) {} }, 300);
+    }
+    try {
+      const obs = new MutationObserver(() => {
+        if (window.__smartTvScopeTimer) return;
+        window.__smartTvScopeTimer = setTimeout(() => {
+          window.__smartTvScopeTimer = null;
+          try {
+            const sc = getScope();
+            if (sc !== lastScopeEl) {
+              lastScopeEl = sc;
+              currentEl = null;
+              ensureFocus();
+            }
+          } catch (_) {}
+        }, 250);
+      });
+      obs.observe(document.body, { childList: true, subtree: true });
+      window.__smartTvScopeWatch = obs;
+    } catch (_) {}
+  }
+
+  if (document.body) { watchScopeChanges(); }
+  else { document.addEventListener('DOMContentLoaded', watchScopeChanges, { once: true }); }
+
+  function findClosePoint() {
+    const sc = getScope();
+    if (sc === document) return null;
+    const btn = sc.querySelector('button[aria-label*="close" i],button[aria-label*="fechar" i],[role="button"][aria-label*="close" i],[data-uia*="close" i],[data-testid*="close" i],.previewModal-close');
+    if (!btn) return null;
+    const r = btn.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0 || r.bottom <= 0 || r.top >= window.innerHeight || r.right <= 0 || r.left >= window.innerWidth) return null;
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+  }
+
   window.__smartTvSpatialNav = {
-    v: 4,
+    v: 6,
     move,
     ok,
     back,
@@ -413,6 +462,7 @@
     beginActivate,
     activationChanged,
     fallbackActivate,
-    isInDialogScope
+    isInDialogScope,
+    findClosePoint
   };
 })();

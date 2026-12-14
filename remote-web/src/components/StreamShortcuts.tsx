@@ -69,6 +69,12 @@ function StreamBrandLogo({ id }: { id: StreamApp["id"] }) {
           <span className="text-[11px] font-bold text-white">Disney+</span>
         </div>
       );
+    case "kick":
+      return (
+        <svg viewBox="0 0 24 24" className="h-5 w-5" fill="#000000" aria-label="Kick">
+          <path d="M1.333 0h8v5.333H12V2.667h2.667V0h8v8H20v2.667h-2.667v2.666H20V16h2.667v8h-8v-2.667H12v-2.666H9.333V24h-8Z" />
+        </svg>
+      );
     case "max":
     default:
       return (
@@ -88,6 +94,8 @@ function getTileBg(id: StreamApp["id"]): string {
       return "bg-[#00A8E1]";
     case "disney":
       return "bg-gradient-to-br from-[#0A1D56] to-[#113CCF]";
+    case "kick":
+      return "bg-[#53FC18]";
     case "max":
     default:
       return "bg-gradient-to-br from-[#00114D] to-[#002BE7]";
@@ -115,7 +123,7 @@ export function StreamShortcuts({
         )}
       </div>
 
-      <div className="grid grid-cols-5 gap-1.5">
+      <div className="grid grid-cols-6 gap-1.5">
         {STREAMS.map((stream) => {
           const isActive = activeStream === stream.id;
 

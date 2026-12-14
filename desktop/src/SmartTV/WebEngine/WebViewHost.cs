@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.IO.Compression;
+using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
@@ -58,7 +60,8 @@ public sealed class WebViewHost : UserControl, IDisposable
 
             var options = new CoreWebView2EnvironmentOptions
             {
-                AdditionalBrowserArguments = "--autoplay-policy=no-user-gesture-required --disable-features=msEdgeMouseGestureSupported"
+                AdditionalBrowserArguments = "--autoplay-policy=no-user-gesture-required --disable-features=msEdgeMouseGestureSupported",
+                AreBrowserExtensionsEnabled = true
             };
 
             _environment = await CoreWebView2Environment.CreateAsync(
@@ -77,10 +80,41 @@ public sealed class WebViewHost : UserControl, IDisposable
             core.Settings.IsZoomControlEnabled = false;
             core.Settings.AreBrowserAcceleratorKeysEnabled = true;
 
+            // Google rejects sign-in under the YouTube TV (Roku) UA with
+            // "browser may not be secure". Present the default Edge UA on
+            // accounts.google.com navigations, restore the profile UA after.
+            core.NavigationStarting += (_, args) =>
+            {
+                try
+                {
+                    if (Uri.TryCreate(args.Uri, UriKind.Absolute, out var uri))
+                    {
+                        bool isGoogleAuth = uri.Host.Contains("accounts.google.com", StringComparison.OrdinalIgnoreCase);
+                        string desired = isGoogleAuth
+                            ? (_defaultUserAgent ?? core.Settings.UserAgent)
+                            : (CurrentStream?.UseTvUserAgent == true ? TvUserAgent : (_defaultUserAgent ?? core.Settings.UserAgent));
+                        if (!string.Equals(core.Settings.UserAgent, desired, StringComparison.Ordinal))
+                        {
+                            core.Settings.UserAgent = desired;
+                        }
+                    }
+                }
+                catch
+                {
+                    // Best-effort UA switch; navigation proceeds either way.
+                }
+            };
+
+            await InstallBundledExtensionsAsync(core.Profile);
+
             core.NewWindowRequested += (_, args) =>
             {
                 args.Handled = true;
-                if (!string.IsNullOrWhiteSpace(args.Uri))
+                // Extension first-run pages (e.g. AdGuard welcome tab) must
+                // not hijack the stream being opened.
+                if (!string.IsNullOrWhiteSpace(args.Uri) &&
+                    !args.Uri.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase) &&
+                    !args.Uri.Contains("welcome.adguard.com", StringComparison.OrdinalIgnoreCase))
                 {
                     core.Navigate(args.Uri);
                 }
@@ -130,6 +164,87 @@ public sealed class WebViewHost : UserControl, IDisposable
         {
             _initLock.Release();
         }
+    }
+
+    private static string ExtensionsFolderPath =>
+        Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "SmartTV", "Extensions");
+
+    private async Task InstallBundledExtensionsAsync(CoreWebView2Profile profile)
+    {
+        try
+        {
+            string? extensionDir = await Task.Run(ExtractBundledExtension);
+            if (string.IsNullOrWhiteSpace(extensionDir)) return;
+            await profile.AddBrowserExtensionAsync(extensionDir);
+        }
+        catch
+        {
+            // Ad-block extension is best-effort: never block stream startup.
+        }
+    }
+
+    private static string? ExtractBundledExtension()
+    {
+        const string fileName = "AdGuardBlocker.zip";
+        var assembly = typeof(WebViewHost).Assembly;
+        string? resourceName = assembly.GetManifestResourceNames()
+            .FirstOrDefault(n => n.EndsWith("." + fileName, StringComparison.OrdinalIgnoreCase));
+        if (resourceName == null) return null;
+
+        using Stream? zipStream = assembly.GetManifestResourceStream(resourceName);
+        if (zipStream == null) return null;
+
+        string dir = Path.Combine(ExtensionsFolderPath, "AdGuardBlocker-" + zipStream.Length);
+        string manifest = Path.Combine(dir, "manifest.json");
+        string marker = Path.Combine(dir, ".smarttv-ext-ok");
+        if (File.Exists(manifest) && File.Exists(marker)) return dir;
+
+        if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        Directory.CreateDirectory(dir);
+
+        using var archive = new ZipArchive(zipStream, ZipArchiveMode.Read);
+        var names = archive.Entries.Select(e => e.FullName).ToList();
+        string prefix = "";
+        if (names.Count > 0 && names.All(n => n.Contains('/')))
+        {
+            string first = names[0].Split('/')[0];
+            if (names.All(n => n.StartsWith(first + "/", StringComparison.Ordinal)) &&
+                names.Any(n => n == first + "/manifest.json"))
+            {
+                prefix = first + "/";
+            }
+        }
+
+        string root = Path.GetFullPath(dir);
+        foreach (var entry in archive.Entries)
+        {
+            string rel = prefix.Length > 0 && entry.FullName.StartsWith(prefix, StringComparison.Ordinal)
+                ? entry.FullName.Substring(prefix.Length)
+                : entry.FullName;
+            if (string.IsNullOrWhiteSpace(rel)) continue;
+
+            string dest = Path.GetFullPath(Path.Combine(dir, rel));
+            if (!dest.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(dest, root, StringComparison.OrdinalIgnoreCase))
+            {
+                continue; // zip-slip guard
+            }
+
+            if (rel.EndsWith("/"))
+            {
+                Directory.CreateDirectory(dest);
+                continue;
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+            entry.ExtractToFile(dest, overwrite: true);
+        }
+
+        if (!File.Exists(manifest)) return null;
+        File.WriteAllText(marker, DateTime.UtcNow.ToString("o"));
+        return dir;
     }
 
     public async Task OpenStreamAsync(StreamProfile profile)
@@ -265,7 +380,29 @@ public sealed class WebViewHost : UserControl, IDisposable
                     break;
                 case "BACK":
                     if (isYoutubeTv) await DispatchCdpKeyAsync("Escape", 27);
-                    else await ExecAsync("window.__smartTvSpatialNav && window.__smartTvSpatialNav.back();");
+                    else
+                    {
+                        // TV-style back: trusted Escape first (streamers close
+                        // their modal on it), then a trusted click on the
+                        // close control when it is on screen. The modal X
+                        // scrolls offscreen with the content, so it cannot
+                        // be the primary path.
+                        await DispatchCdpKeyAsync("Escape", 27);
+                        await Task.Delay(600);
+                        if (await IsInDialogScopeAsync())
+                        {
+                            string ptJson = await ExecAsync("window.__smartTvSpatialNav ? JSON.stringify(window.__smartTvSpatialNav.findClosePoint()) : 'null'");
+                            if (TryParseClickPoint(ptJson, out double closeX, out double closeY))
+                            {
+                                await DispatchCdpMouseClickAsync(closeX, closeY);
+                                await Task.Delay(400);
+                            }
+                            else
+                            {
+                                await ExecAsync("window.__smartTvSpatialNav && window.__smartTvSpatialNav.back();");
+                            }
+                        }
+                    }
                     break;
                 case "PLAY_PAUSE":
                     if (isYoutubeTv) await DispatchCdpKeyAsync(" ", 32);
@@ -381,8 +518,45 @@ public sealed class WebViewHost : UserControl, IDisposable
         }
     }
 
+    private async Task WakePlayerControlsAsync()
+    {
+        // Player overlays (Skip Intro / Next Episode) only render visibly
+        // while the controls are awake; with the timeline auto-hidden they
+        // sit at opacity 0 and cannot be clicked. A trusted mouse move
+        // wakes the UI exactly like nudging the mouse on a PC.
+        try
+        {
+            double cx = 640, cy = 360;
+            string raw = await ExecAsync("JSON.stringify({w:window.innerWidth,h:window.innerHeight})");
+            try
+            {
+                var inner = JsonSerializer.Deserialize<string>(raw);
+                if (!string.IsNullOrWhiteSpace(inner))
+                {
+                    using var doc = JsonDocument.Parse(inner);
+                    cx = doc.RootElement.GetProperty("w").GetDouble() / 2;
+                    cy = doc.RootElement.GetProperty("h").GetDouble() / 2;
+                }
+            }
+            catch { }
+
+            var core = _webView.CoreWebView2;
+            if (core == null) return;
+            string move1 = JsonSerializer.Serialize(new { type = "mouseMoved", x = cx, y = cy });
+            string move2 = JsonSerializer.Serialize(new { type = "mouseMoved", x = cx + 48, y = cy });
+            await core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", move1);
+            await core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", move2);
+            await Task.Delay(700);
+        }
+        catch
+        {
+            // Best-effort wake; the button search proceeds regardless.
+        }
+    }
+
     private async Task ClickPlayerButtonAsync(string kind)
     {
+        await WakePlayerControlsAsync();
         string ptJson = await ExecAsync($"window.__smartTvPlayer ? JSON.stringify(window.__smartTvPlayer.findButtonPoint('{kind}')) : 'null'");
         if (TryParseClickPoint(ptJson, out double clickX, out double clickY))
         {
@@ -521,7 +695,7 @@ public sealed class WebViewHost : UserControl, IDisposable
 
     private const string FallbackSpatialNavJs = @"
 (function(){
-  if(window.__smartTvSpatialNav && window.__smartTvSpatialNav.v===4) return;
+  if(window.__smartTvSpatialNav && window.__smartTvSpatialNav.v===6) return;
   const FC='smarttv-dpad-focus', SID='smarttv-spatial-nav-style';
   let cur=null;
 
@@ -802,7 +976,17 @@ public sealed class WebViewHost : UserControl, IDisposable
     const sc=getScope();
     if(sc!==document){
       const closeBtn=sc.querySelector('button[aria-label*=close i],button[aria-label*=fechar i],.previewModal-close,[data-uia=previewModal-closebtn],[data-testid=close-button]');
-      if(closeBtn){ closeBtn.click(); setTimeout(()=>ensureFocus(), 300); return true; }
+      if(closeBtn){
+        const o={bubbles:true,cancelable:true,composed:true};
+        try{ closeBtn.dispatchEvent(new PointerEvent('pointerdown',{...o,pointerType:'mouse',button:0,buttons:1})); }catch(_){}
+        try{ closeBtn.dispatchEvent(new MouseEvent('mousedown',{...o,button:0,buttons:1})); }catch(_){}
+        try{ closeBtn.dispatchEvent(new PointerEvent('pointerup',{...o,pointerType:'mouse',button:0,buttons:0})); }catch(_){}
+        try{ closeBtn.dispatchEvent(new MouseEvent('mouseup',{...o,button:0,buttons:0})); }catch(_){}
+        try{ closeBtn.dispatchEvent(new MouseEvent('click',{...o,button:0,buttons:0})); }catch(_){}
+        try{ closeBtn.click(); }catch(_){}
+        setTimeout(()=>ensureFocus(), 300);
+        return true;
+      }
     }
     document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',keyCode:27,bubbles:true}));
     if(history.length>1){ history.back(); return true; }
@@ -828,6 +1012,45 @@ public sealed class WebViewHost : UserControl, IDisposable
     return false;
   }
   function enter(){ return ok(); }
-  window.__smartTvSpatialNav={v:4,move,ok,getClickPoint,back,inputText,backspace,enter,ensureFocus,beginActivate,activationChanged,fallbackActivate,isInDialogScope};
+  let lastScopeEl=null;
+  function watchScopeChanges(){
+    if(window.__smartTvScopeWatch) return;
+    lastScopeEl=getScope();
+    if(lastScopeEl!==document){
+      setTimeout(()=>{ try{ ensureFocus(); }catch(_){} },300);
+    }
+    try{
+      const obs=new MutationObserver(()=>{
+        if(window.__smartTvScopeTimer) return;
+        window.__smartTvScopeTimer=setTimeout(()=>{
+          window.__smartTvScopeTimer=null;
+          try{
+            const sc=getScope();
+            if(sc!==lastScopeEl){
+              lastScopeEl=sc;
+              cur=null;
+              ensureFocus();
+            }
+          }catch(_){}
+        },250);
+      });
+      obs.observe(document.body,{childList:true,subtree:true});
+      window.__smartTvScopeWatch=obs;
+    }catch(_){}
+  }
+  if(document.body){ watchScopeChanges(); }
+  else{ document.addEventListener('DOMContentLoaded',watchScopeChanges,{once:true}); }
+
+  function findClosePoint(){
+    const sc=getScope();
+    if(sc===document) return null;
+    const btn=sc.querySelector('button[aria-label*=close i],button[aria-label*=fechar i],[role=button][aria-label*=close i],[data-uia*=close i],[data-testid*=close i],.previewModal-close');
+    if(!btn) return null;
+    const r=btn.getBoundingClientRect();
+    if(r.width<=0||r.height<=0||r.bottom<=0||r.top>=innerHeight||r.right<=0||r.left>=innerWidth) return null;
+    return { x: Math.round(r.left+r.width/2), y: Math.round(r.top+r.height/2) };
+  }
+
+  window.__smartTvSpatialNav={v:6,move,ok,getClickPoint,back,inputText,backspace,enter,ensureFocus,beginActivate,activationChanged,fallbackActivate,isInDialogScope,findClosePoint};
 })();";
 }

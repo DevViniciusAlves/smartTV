@@ -15,7 +15,7 @@ public sealed record StreamProfile(
     string AccentColor)
 {
     /// <summary>
-    /// The exact 5 streaming services supported by SmartTV (matching shared/protocol.json).
+    /// The exact 6 streaming services supported by SmartTV (matching shared/protocol.json).
     /// </summary>
     public static IReadOnlyList<StreamProfile> All { get; } = new List<StreamProfile>
     {
@@ -53,7 +53,14 @@ public sealed record StreamProfile(
             Subtitle: "HBO e Filmes",
             Url: "https://play.max.com",
             UseTvUserAgent: false,
-            AccentColor: "#002BE7")
+            AccentColor: "#002BE7"),
+        new(
+            Id: "kick",
+            Name: "Kick",
+            Subtitle: "Ao vivo",
+            Url: "https://kick.com",
+            UseTvUserAgent: false,
+            AccentColor: "#53FC18")
     };
 
     /// <summary>
