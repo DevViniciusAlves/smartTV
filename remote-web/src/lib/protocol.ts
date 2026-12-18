@@ -112,6 +112,8 @@ export interface TvState {
   macAddress?: string;
   /** Populated on demand via LIST_AUDIO_OUTPUTS. */
   audioOutputs?: AudioOutput[];
+  /** Shutdown timer in minutes configured on the TV (1-60, default 15). */
+  shutdownTimerMinutes?: number;
 }
 
 export const DEFAULT_TV_STATE: TvState = {
@@ -122,6 +124,7 @@ export const DEFAULT_TV_STATE: TvState = {
   inputLocked: false,
   tvName: "SmartTV",
   appVersion: "1.0.0",
+  shutdownTimerMinutes: 15,
 };
 
 export type ConnectionStatus =
