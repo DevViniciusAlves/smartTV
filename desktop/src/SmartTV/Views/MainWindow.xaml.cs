@@ -499,7 +499,8 @@ public partial class MainWindow : Window
             CurrentView = _currentView,
             InputLocked = _inputLockService.IsLocked,
             TvName = _storage.Settings.TvName,
-            AppVersion = UpdateService.CurrentVersionString
+            AppVersion = UpdateService.CurrentVersionString,
+            ShutdownTimerMinutes = _storage.Settings.ShutdownTimerMinutes
         };
     }
 

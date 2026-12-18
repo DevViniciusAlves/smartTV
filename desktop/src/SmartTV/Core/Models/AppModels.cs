@@ -52,6 +52,9 @@ public sealed class TvStateSnapshot
     [JsonPropertyName("macAddress")]
     public string MacAddress { get; set; } = GetPrimaryMacAddress();
 
+    [JsonPropertyName("shutdownTimerMinutes")]
+    public int ShutdownTimerMinutes { get; set; } = 15;
+
     private static string GetPrimaryMacAddress()
     {
         try

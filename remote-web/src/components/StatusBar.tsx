@@ -24,6 +24,7 @@ interface StatusBarProps {
   muted: boolean;
   inputLocked: boolean;
   audioOutputs?: AudioOutput[];
+  shutdownTimerMinutes?: number;
   onUnpair: () => void;
   onOpenSettings: () => void;
   onShutdownPc?: (seconds: number, label: string) => void;
@@ -134,12 +135,22 @@ export function StatusBar({
     onRequestAudioOutputs?.();
   };
 
-  const scheduleOptions = [
-    { label: "30 minutos", seconds: 1800, cmd: "shutdown -s -t 1800" },
-    { label: "1 hora", seconds: 3600, cmd: "shutdown -s -t 3600" },
-    { label: "2 horas", seconds: 7200, cmd: "shutdown -s -t 7200" },
-    { label: "4 horas", seconds: 14400, cmd: "shutdown -s -t 14400" },
-  ];
+  const scheduleOptions = (() => {
+    const baseOptions = [
+      { label: "30 minutos", seconds: 1800, cmd: "shutdown -s -t 1800" },
+      { label: "1 hora", seconds: 3600, cmd: "shutdown -s -t 3600" },
+      { label: "2 horas", seconds: 7200, cmd: "shutdown -s -t 7200" },
+      { label: "4 horas", seconds: 14400, cmd: "shutdown -s -t 14400" },
+    ];
+
+    // If a custom shutdown timer is configured on the TV, insert it as the first option
+    if (shutdownTimerMinutes && shutdownTimerMinutes > 0 && shutdownTimerMinutes <= 60) {
+      const customOption = { label: `${shutdownTimerMinutes} min`, seconds: shutdownTimerMinutes * 60, cmd: `shutdown -s -t ${shutdownTimerMinutes * 60}` };
+      return [customOption, ...baseOptions];
+    }
+
+    return baseOptions;
+  })();
 
   return (
     <header className="w-full rounded-2xl bg-remote-surface border border-remote-border px-3 py-2.5 shadow-tactile space-y-2">

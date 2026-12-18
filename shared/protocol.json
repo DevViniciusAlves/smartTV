@@ -59,7 +59,7 @@
       "PAIR_REJECTED { type, tvId, phoneId, reason }",
       "AUTH_OK { type, tvId, phoneId, state }",
       "AUTH_FAILED { type, tvId, phoneId, reason }",
-      "TV_STATE { type, tvId, state: { volume, muted, activeStream, currentView, inputLocked, tvName, appVersion, macAddress, audioOutputs? } }",
+      "TV_STATE { type, tvId, state: { volume, muted, activeStream, currentView, inputLocked, tvName, appVersion, macAddress, audioOutputs?, shutdownTimerMinutes } }",
       "TV_FEEDBACK { type, tvId, kind, message }",
       "TV_OFFLINE { type, tvId }"
     ],

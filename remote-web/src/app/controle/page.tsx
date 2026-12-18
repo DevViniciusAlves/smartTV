@@ -255,6 +255,7 @@ function ControleContent() {
         muted={tvState.muted}
         inputLocked={tvState.inputLocked}
         audioOutputs={tvState.audioOutputs}
+        shutdownTimerMinutes={tvState.shutdownTimerMinutes}
         onUnpair={handleUnpair}
         onOpenSettings={() => {
           setSettingsUrlInput(relayUrl);

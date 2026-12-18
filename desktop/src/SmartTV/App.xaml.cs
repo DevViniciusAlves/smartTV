@@ -107,7 +107,8 @@ public partial class App : System.Windows.Application
             CurrentView = "home",
             InputLocked = InputLockService.IsLocked,
             TvName = Storage.Settings.TvName,
-            AppVersion = UpdateService.CurrentVersionString
+            AppVersion = UpdateService.CurrentVersionString,
+            ShutdownTimerMinutes = Storage.Settings.ShutdownTimerMinutes
         };
     }
 
