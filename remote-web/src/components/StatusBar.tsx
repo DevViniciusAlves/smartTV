@@ -89,6 +89,7 @@ export function StatusBar({
   muted,
   inputLocked,
   audioOutputs,
+  shutdownTimerMinutes,
   onUnpair,
   onOpenSettings,
   onShutdownPc,
