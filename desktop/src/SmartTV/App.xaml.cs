@@ -124,7 +124,9 @@ public partial class App : System.Windows.Application
     {
         if (_mainWindow != null) return;
 
-        switch (args.Action.ToUpperInvariant())
+        var action = args.Action.ToUpperInvariant();
+
+        switch (action)
         {
             case "VOL_UP":
                 VolumeService.VolumeUp(Storage.Settings.VolumeStep);
@@ -166,7 +168,7 @@ public partial class App : System.Windows.Application
                         {
                             var current = _audioOutputService.GetDefaultOutput();
                             string name = current?.Name ?? "Saída alterada";
-                            await RelayClient.SendFeedbackAsync("success", $"Saída alterada: {name}");
+                            await RelayClient.SendFeedbackAsync("success", "Saída alterada: " + name);
                         }
                     });
                 }
@@ -181,7 +183,17 @@ public partial class App : System.Windows.Application
                 Dispatcher.BeginInvoke(ShowOrCreateMainWindow);
                 return;
             case "EXIT_APP":
+                // Unlock input before shutting down, especially in background mode
+                _inputLockService.Unlock("Desligando o PC");
                 Dispatcher.BeginInvoke(() => Shutdown(0));
+                return;
+            case "OPEN_STREAM":
+                var streamId = args.GetPayloadString("streamId") ?? args.GetPayloadString("id");
+                var profile = StreamProfile.GetById(streamId);
+                if (profile != null)
+                {
+                    Dispatcher.BeginInvoke(ShowOrCreateMainWindow);
+                }
                 return;
         }
     }

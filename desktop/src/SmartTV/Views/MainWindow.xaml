@@ -319,6 +319,10 @@
                             <TextBlock Text="Índice do Monitor (0 = Principal)" FontSize="13" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6"/>
                             <TextBox x:Name="TxtMonitorIndex" Style="{StaticResource DarkTextBoxStyle}"/>
                         </StackPanel>
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Text="Desligar PC após (min)" FontSize="13" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+                            <TextBox x:Name="TxtShutdownTimer" Style="{StaticResource DarkTextBoxStyle}" Text="15"/>
+                        </StackPanel>
                     </Grid>
 
                     <CheckBox x:Name="ChkAutoLock"

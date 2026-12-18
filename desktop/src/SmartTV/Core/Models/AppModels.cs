@@ -106,6 +106,7 @@ public sealed class AppSettings
     public bool AutoCheckUpdates { get; set; } = true;
     public string TvName { get; set; } = Environment.MachineName;
     public string? SavedPairCode { get; set; }
+    public int ShutdownTimerMinutes { get; set; } = 15;
 }
 
 /// <summary>

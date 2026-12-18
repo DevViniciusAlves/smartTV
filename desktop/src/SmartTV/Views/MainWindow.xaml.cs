@@ -683,8 +683,8 @@ public partial class MainWindow : Window
                 await RunCheckUpdatesAsync();
                 return;
             case "SHUTDOWN_PC":
-                int seconds = args.GetPayloadInt("seconds") ?? 1800;
-                string label = args.GetPayloadString("label") ?? $"{seconds / 60} min";
+                int seconds = args.GetPayloadInt("seconds") ?? _storage.Settings.ShutdownTimerMinutes * 60;
+                string label = args.GetPayloadString("label") ?? $"{(seconds / 60)} min";
                 string shutdownExe = System.IO.Path.Combine(Environment.SystemDirectory, "shutdown.exe");
                 try
                 {
@@ -1156,6 +1156,10 @@ public partial class MainWindow : Window
         }
         _storage.Settings.AutoLockInputOnRemote = ChkAutoLock.IsChecked == true;
         _storage.Settings.StartWithWindows = ChkStartWithWindows.IsChecked == true;
+        if (int.TryParse(TxtShutdownTimer.Text, out int minutes))
+        {
+            _storage.Settings.ShutdownTimerMinutes = Math.Clamp(minutes, 1, 60);
+        }
         TrayStartupService.ApplyStartupRegistration(_storage.Settings.StartWithWindows);
         _storage.SaveSettings();
 
