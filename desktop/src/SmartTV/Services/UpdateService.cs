@@ -84,6 +84,8 @@ public sealed class UpdateService : IDisposable
 
     /// <summary>
     /// Checks latest.json and returns UpdateInfo if a newer version is available; otherwise null.
+    /// Throws when the manifest cannot be fetched or is invalid, so callers can distinguish
+    /// "no update" from "check failed".
     /// </summary>
     public async Task<UpdateInfo?> CheckForUpdatesAsync(CancellationToken ct = default)
     {
@@ -97,16 +99,28 @@ public sealed class UpdateService : IDisposable
 
         using var response = await _httpClient.SendAsync(request, ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
-            return null;
+        {
+            throw new InvalidOperationException(
+                $"Falha ao consultar atualizações (HTTP {(int)response.StatusCode}). Verifique se o release público com latest.json está disponível.");
+        }
 
         var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        var info = JsonSerializer.Deserialize<UpdateInfo>(json, JsonOptions);
+        UpdateInfo? info;
+        try
+        {
+            info = JsonSerializer.Deserialize<UpdateInfo>(json, JsonOptions);
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidOperationException("Manifesto de atualização inválido (latest.json).", ex);
+        }
+
         if (info is null || string.IsNullOrWhiteSpace(info.Version) || string.IsNullOrWhiteSpace(info.DownloadUrl))
-            return null;
+            throw new InvalidOperationException("Manifesto de atualização incompleto (versão/download ausentes).");
 
         var normalizedRemote = info.Version.Trim().TrimStart('v', 'V');
         if (!Version.TryParse(normalizedRemote, out var remoteVersion))
-            return null;
+            throw new InvalidOperationException($"Versão de atualização inválida: '{info.Version}'.");
 
         var local = CurrentVersion;
         var localNormalized = new Version(local.Major, local.Minor, Math.Max(0, local.Build));
