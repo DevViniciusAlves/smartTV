@@ -123,6 +123,7 @@
     "SHOW_WINDOW",
     "SKIP_INTRO",
     "NEXT_EPISODE",
+    "OPEN_EPISODES",
     "EXIT_APP"
   ],
   "audioOutputs": [

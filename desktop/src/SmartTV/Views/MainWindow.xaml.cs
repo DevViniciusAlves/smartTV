@@ -33,6 +33,7 @@ public partial class MainWindow : Window
     private string _currentView = "home";
     private UpdateInfo? _pendingUpdate;
     private bool _isShuttingDown;
+    private bool _playerActive;
 
     public MainWindow(
         LocalStorageService storage,
@@ -114,7 +115,21 @@ public partial class MainWindow : Window
             }
             catch
             {
-                // Status já refletido na barra superior
+                // Status j? refletido na barra superior
+            }
+        });
+
+        // Verifica??o autom?tica de atualiza??o no startup (best-effort, n?o bloqueia a UI)
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(2500);
+                await Dispatcher.InvokeAsync(() => RunCheckUpdatesAsync(userInitiated: false));
+            }
+            catch
+            {
+                // Nunca bloquear inicializa??o por falha de update
             }
         });
     }
@@ -500,7 +515,8 @@ public partial class MainWindow : Window
             InputLocked = _inputLockService.IsLocked,
             TvName = _storage.Settings.TvName,
             AppVersion = UpdateService.CurrentVersionString,
-            ShutdownTimerMinutes = _storage.Settings.ShutdownTimerMinutes
+            ShutdownTimerMinutes = _storage.Settings.ShutdownTimerMinutes,
+            PlayerActive = _playerActive
         };
     }
 
@@ -1075,30 +1091,39 @@ public partial class MainWindow : Window
         await RunCheckUpdatesAsync();
     }
 
-    private async Task RunCheckUpdatesAsync()
+    private async Task RunCheckUpdatesAsync(bool userInitiated = true)
     {
         BtnCheckUpdates.IsEnabled = false;
         BtnApplyUpdate.Visibility = Visibility.Collapsed;
         UpdateProgressBar.Visibility = Visibility.Collapsed;
         UpdateProgressPercentText.Visibility = Visibility.Collapsed;
-        UpdateStatusText.Text = "Verificando atualizações...";
+        UpdateStatusText.Text = "Verificando atualiza??es...";
 
         try
         {
             _pendingUpdate = await _updateService.CheckForUpdatesAsync();
             if (_pendingUpdate != null)
             {
-                UpdateStatusText.Text = $"Nova versão disponível: v{_pendingUpdate.Version}!\n{_pendingUpdate.ReleaseNotes}";
+                UpdateStatusText.Text = $"Nova vers?o dispon?vel: v{_pendingUpdate.Version}!\n{_pendingUpdate.ReleaseNotes}";
                 BtnApplyUpdate.Visibility = Visibility.Visible;
+                _hud.ShowToast($"Atualiza??o dispon?vel: v{_pendingUpdate.Version}. Abra Atualiza??es para instalar.", "info");
             }
             else
             {
-                UpdateStatusText.Text = $"Você já está na versão mais recente (v{UpdateService.CurrentVersionString}).";
+                UpdateStatusText.Text = $"Voc? j? est? na vers?o mais recente (v{UpdateService.CurrentVersionString}).";
+                if (userInitiated)
+                {
+                    _hud.ShowToast("Nenhuma atualiza??o encontrada.", "info");
+                }
             }
         }
         catch (Exception ex)
         {
-            UpdateStatusText.Text = $"Não foi possível verificar atualizações: {ex.Message}";
+            UpdateStatusText.Text = $"N?o foi poss?vel verificar atualiza??es: {ex.Message}";
+            if (userInitiated)
+            {
+                _hud.ShowToast($"Falha ao verificar atualiza??o: {ex.Message}", "error");
+            }
         }
         finally
         {

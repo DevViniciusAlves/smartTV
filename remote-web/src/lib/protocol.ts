@@ -91,6 +91,7 @@ export type RemoteAction =
   | "SHOW_WINDOW"
   | "SKIP_INTRO"
   | "NEXT_EPISODE"
+  | "OPEN_EPISODES"
   | "EXIT_APP";
 
 /** A single Windows audio render endpoint, as reported by the desktop. */
@@ -114,6 +115,8 @@ export interface TvState {
   audioOutputs?: AudioOutput[];
   /** Shutdown timer in minutes configured on the TV (1-60, default 15). */
   shutdownTimerMinutes?: number;
+  /** True when a streaming player video is active (best-effort). */
+  playerActive?: boolean;
 }
 
 export const DEFAULT_TV_STATE: TvState = {

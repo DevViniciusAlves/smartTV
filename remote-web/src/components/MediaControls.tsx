@@ -162,6 +162,15 @@ export function MediaControls({
         <button
           type="button"
           disabled={disabled}
+          onClick={handleTap("OPEN_EPISODES")}
+          className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-sky-950/60 border border-sky-500/40 text-xs font-medium text-sky-300 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
+        >
+          <X className="h-4 w-4" />
+          <span>Episódios</span>
+        </button>
+        <button
+          type="button"
+          disabled={disabled}
           onClick={handleTap("SKIP_INTRO")}
           className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-sky-950/60 border border-sky-500/40 text-xs font-medium text-sky-300 shadow-tactile active:scale-95 active:shadow-tactile-pressed disabled:opacity-40 transition"
         >

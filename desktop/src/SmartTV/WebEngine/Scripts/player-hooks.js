@@ -85,10 +85,11 @@
   // Stream-agnostic label matching (PT/EN/ES) for the overlays every service
   // renders over the player: Netflix, Prime Video, Disney+ and Max.
   const ACTION_PATTERNS = {
-    skipIntro: /pular\s+(a\s+)?(abertura|introdu[cç][aã]o|intro)|skip\s+(intro|opening)|saltar\s+(introducci[oó]n|apertura|intro)/i,
-    nextEpisode: /pr[oó]ximo\s+(epis[oó]dio|cap[ií]tulo)|epis[oó]dio\s+seguinte|next\s+episode|siguiente\s+(episodio|cap[ií]tulo)|episodio\s+siguiente/i
+    skipIntro: /pular\s+(a\s+)?(abertura|introdu[c?][a?]o|intro)|skip\s+(intro|opening)|saltar\s+(introducci[o?]n|apertura|intro)/i,
+    nextEpisode: /pr[o?]ximo\s+(epis[o?]dio|cap[i?]tulo)|epis[o?]dio\s+seguinte|next\s+episode|siguiente\s+(episodio|cap[i?]tulo)|episodio\s+siguiente/i,
+    // "Episodes/Seasons" selector (shown on series pages/players). Kept specific to avoid false positives.
+    episodes: /(\bepis[o?]dios?\b|\btemporad(a|as)\b|\bcap[i?]tulos?\b|\bseason(s)?\b|\bepisode(s)?\b|lista\s+de\s+epis[o?]dios|selecionar\s+temporada)/i
   };
-
   function isVisibleElement(e) {
     const r = e.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return false;
@@ -97,12 +98,13 @@
   }
 
   function findActionElement(kind) {
-    if (!isPlayerActive()) return null;
+    // For skip/next we require active playback; for episodes we also allow visible series pages.
+    if (kind !== 'episodes' && !isPlayerActive()) return null;
     const re = ACTION_PATTERNS[kind];
     if (!re) return null;
     const els = document.querySelectorAll('button, a, [role="button"]');
     for (const el of els) {
-      const label = ((el.innerText || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.title || '')).replace(/\s+/g, ' ').trim();
+      const label = (((el.innerText || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.title || '')).replace(/\s+/g, ' ').trim());
       if (label && re.test(label) && isVisibleElement(el)) return el;
     }
     return null;

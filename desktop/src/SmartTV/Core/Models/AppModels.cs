@@ -55,6 +55,13 @@ public sealed class TvStateSnapshot
     [JsonPropertyName("shutdownTimerMinutes")]
     public int ShutdownTimerMinutes { get; set; } = 15;
 
+    /// <summary>
+    /// Best-effort indicator that a streaming player video is currently active.
+    /// Used by the remote to enable context actions like Episodes.
+    /// </summary>
+    [JsonPropertyName("playerActive")]
+    public bool PlayerActive { get; set; }
+
     private static string GetPrimaryMacAddress()
     {
         try
