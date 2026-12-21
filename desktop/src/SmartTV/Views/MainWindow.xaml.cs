@@ -190,8 +190,8 @@ public partial class MainWindow : Window
             if (applied)
             {
                 _hud.ShowTransition($"SmartTV v{update.Version} pronto!", "Reiniciando aplicativo...");
-                await Task.Delay(500);
-                Application.Current.Shutdown(0);
+                await Task.Delay(150);
+                Environment.Exit(0);
             }
         }
         catch (Exception ex)
@@ -1034,6 +1034,7 @@ public partial class MainWindow : Window
         ConnectionModal.Visibility == Visibility.Visible ||
         RemoveDeviceConfirmModal.Visibility == Visibility.Visible ||
         UpdatesModal.Visibility == Visibility.Visible ||
+        RestartAfterUpdateModal.Visibility == Visibility.Visible ||
         SettingsModal.Visibility == Visibility.Visible ||
         ExitModal.Visibility == Visibility.Visible;
 
@@ -1042,6 +1043,7 @@ public partial class MainWindow : Window
         ConnectionModal.Visibility = Visibility.Collapsed;
         RemoveDeviceConfirmModal.Visibility = Visibility.Collapsed;
         UpdatesModal.Visibility = Visibility.Collapsed;
+        RestartAfterUpdateModal.Visibility = Visibility.Collapsed;
         SettingsModal.Visibility = Visibility.Collapsed;
         ExitModal.Visibility = Visibility.Collapsed;
     }
@@ -1285,12 +1287,14 @@ public partial class MainWindow : Window
 
         try
         {
-            bool applied = await _updateService.DownloadAndApplyUpdateAsync(_pendingUpdate, progress);
+            bool applied = await _updateService.DownloadAndApplyUpdateAsync(
+                _pendingUpdate,
+                progress,
+                launchAfterApply: false);
             if (applied)
             {
-                _hud.ShowTransition("Atualizando SmartTV...", "Reiniciando com a nova versão...");
-                await Task.Delay(500);
-                Application.Current.Shutdown(0);
+                UpdatesModal.Visibility = Visibility.Collapsed;
+                RestartAfterUpdateModal.Visibility = Visibility.Visible;
             }
         }
         catch (Exception ex)
@@ -1299,6 +1303,21 @@ public partial class MainWindow : Window
             BtnApplyUpdate.IsEnabled = true;
             BtnCheckUpdates.IsEnabled = true;
         }
+    }
+
+    private void BtnRestartLater_Click(object sender, RoutedEventArgs e)
+    {
+        RestartAfterUpdateModal.Visibility = Visibility.Collapsed;
+        _hud.ShowToast("Atualização pronta! Será aberta ao reiniciar o SmartTV.", "info");
+    }
+
+    private async void BtnRestartNow_Click(object sender, RoutedEventArgs e)
+    {
+        RestartAfterUpdateModal.Visibility = Visibility.Collapsed;
+        _hud.ShowTransition("Reiniciando SmartTV...", "Abrindo a nova versão...");
+        UpdateService.LaunchUpdatedProcess();
+        await Task.Delay(150);
+        Environment.Exit(0);
     }
 
     private async void BtnSaveSettings_Click(object sender, RoutedEventArgs e)

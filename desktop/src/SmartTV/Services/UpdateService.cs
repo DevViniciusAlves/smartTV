@@ -268,7 +268,8 @@ public sealed class UpdateService : IDisposable
         UpdateInfo update,
         IProgress<UpdateProgress>? progress = null,
         CancellationToken ct = default,
-        string? extraLaunchArgs = null)
+        string? extraLaunchArgs = null,
+        bool launchAfterApply = true)
     {
         if (update is null)
             throw new ArgumentNullException(nameof(update));
@@ -338,16 +339,10 @@ public sealed class UpdateService : IDisposable
                 throw;
             }
 
-            var currentPid = Environment.ProcessId;
-            var launchArgs = string.IsNullOrWhiteSpace(extraLaunchArgs)
-                ? $"--updated --wait-pid={currentPid}"
-                : $"--updated {extraLaunchArgs.Trim()} --wait-pid={currentPid}";
-            Process.Start(new ProcessStartInfo
+            if (launchAfterApply)
             {
-                FileName = currentExePath,
-                Arguments = launchArgs,
-                UseShellExecute = true
-            });
+                LaunchUpdatedProcess(currentExePath, extraLaunchArgs);
+            }
 
             return true;
         }
@@ -397,6 +392,24 @@ public sealed class UpdateService : IDisposable
         {
             // Never block startup on cleanup errors
         }
+    }
+
+    public static void LaunchUpdatedProcess(string? exePath = null, string? extraLaunchArgs = null)
+    {
+        var targetPath = string.IsNullOrWhiteSpace(exePath) ? Environment.ProcessPath : exePath;
+        if (string.IsNullOrWhiteSpace(targetPath) || !File.Exists(targetPath)) return;
+
+        var currentPid = Environment.ProcessId;
+        var launchArgs = string.IsNullOrWhiteSpace(extraLaunchArgs)
+            ? $"--updated --wait-pid={currentPid}"
+            : $"--updated {extraLaunchArgs.Trim()} --wait-pid={currentPid}";
+
+        Process.Start(new ProcessStartInfo
+        {
+            FileName = targetPath,
+            Arguments = launchArgs,
+            UseShellExecute = true
+        });
     }
 
     private static async Task<string> ComputeFileSha256Async(string filePath, CancellationToken ct)

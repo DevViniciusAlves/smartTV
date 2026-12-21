@@ -362,6 +362,31 @@
             </Border>
         </Grid>
 
+        <!-- ==================== MODAL: REINICIAR APÓS ATUALIZAÇÃO ==================== -->
+        <Grid x:Name="RestartAfterUpdateModal" Background="#DD05070B" Visibility="Collapsed">
+            <Border Width="480"
+                    Background="#101521"
+                    BorderBrush="#334155"
+                    BorderThickness="1.5"
+                    CornerRadius="22"
+                    Padding="30"
+                    VerticalAlignment="Center"
+                    HorizontalAlignment="Center">
+                <StackPanel>
+                    <TextBlock Text="Atualização instalada!" FontSize="24" FontWeight="Bold" Foreground="White"/>
+                    <TextBlock Text="A nova versão foi baixada e aplicada. Deseja reiniciar o SmartTV agora ou depois?"
+                               FontSize="14"
+                               Foreground="{StaticResource TextSecondaryBrush}"
+                               TextWrapping="Wrap"
+                               Margin="0,10,0,24"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="Reiniciar depois" Style="{StaticResource TopBarButtonStyle}" Margin="0,0,10,0" Click="BtnRestartLater_Click"/>
+                        <Button Content="Reiniciar agora" Style="{StaticResource PrimaryButtonStyle}" Click="BtnRestartNow_Click"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+
         <!-- ==================== MODAL: CONFIGURAÇÕES ==================== -->
         <Grid x:Name="SettingsModal" Background="#CC05070B" Visibility="Collapsed">
             <Border Width="680"
