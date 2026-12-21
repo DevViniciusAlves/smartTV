@@ -331,7 +331,8 @@ public sealed class WebViewHost : UserControl, IDisposable
             _webView.Focus();
             if (!isYoutubeTv)
             {
-                await ExecAsync($"if(!window.__smartTvSpatialNav){{{FallbackSpatialNavJs}}}");
+                await ExecAsync($"if(!window.__smartTvSpatialNav||window.__smartTvSpatialNav.v!==7){{{FallbackSpatialNavJs}}}");
+                await ExecAsync($"if(!window.__smartTvPlayer||window.__smartTvPlayer.v!==3){{{FallbackPlayerHooksJs}}}");
             }
 
             switch (action.ToUpperInvariant())
@@ -436,7 +437,7 @@ public sealed class WebViewHost : UserControl, IDisposable
                     await ClickPlayerButtonAsync("nextEpisode");
                     break;
                 case "OPEN_EPISODES":
-                    await OpenEpisodesPanelAsync();
+                    result = await OpenEpisodesPanelAsync();
                     break;
                 case "TEXT_INPUT":
                     if (!string.IsNullOrEmpty(payload))
@@ -587,7 +588,7 @@ public sealed class WebViewHost : UserControl, IDisposable
         }
     }
 
-    private async Task OpenEpisodesPanelAsync()
+    private async Task<bool> OpenEpisodesPanelAsync()
     {
         // Best-effort: wake player controls, then find and click an Episodes/Seasons control.
         await WakePlayerControlsAsync();
@@ -597,13 +598,19 @@ public sealed class WebViewHost : UserControl, IDisposable
             await DispatchCdpMouseClickAsync(clickX, clickY);
             await Task.Delay(350);
             await ExecAsync("window.__smartTvSpatialNav && window.__smartTvSpatialNav.ensureFocus();");
-            return;
+            return true;
         }
 
         // Fallback: DOM click via player hook (no coordinates found)
-        await ExecAsync("window.__smartTvPlayer && window.__smartTvPlayer.clickButton('episodes');");
-        await Task.Delay(250);
-        await ExecAsync("window.__smartTvSpatialNav && window.__smartTvSpatialNav.ensureFocus();");
+        string raw = await ExecAsync("window.__smartTvPlayer && window.__smartTvPlayer.clickButton('episodes') ? 'true' : 'false'");
+        if (raw != null && raw.Contains("true"))
+        {
+            await Task.Delay(250);
+            await ExecAsync("window.__smartTvSpatialNav && window.__smartTvSpatialNav.ensureFocus();");
+            return true;
+        }
+
+        return false;
     }
 
     private async Task<bool> IsInDialogScopeAsync()
@@ -726,11 +733,11 @@ public sealed class WebViewHost : UserControl, IDisposable
 (function(){if(window.__smartTvPolish)return;try{Object.defineProperty(document,'hidden',{get:()=>false,configurable:true});Object.defineProperty(document,'visibilityState',{get:()=>'visible',configurable:true});}catch(_){}const id='smarttv-polish-style';function inj(){if(document.getElementById(id))return;const s=document.createElement('style');s.id=id;s.textContent='html,body{scrollbar-width:none!important;-ms-overflow-style:none!important;}::-webkit-scrollbar{display:none!important;width:0!important;height:0!important;}html.smarttv-cursor-hidden,html.smarttv-cursor-hidden *{cursor:none!important;}';(document.head||document.documentElement).appendChild(s);}if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',inj,{once:true});else inj();window.__smartTvPolish={setCursorHidden(h){inj();document.documentElement.classList.toggle('smarttv-cursor-hidden',!!h);}};})();";
 
     private const string FallbackPlayerHooksJs = @"
-(function(){if(window.__smartTvPlayer)return;function fv(){const vs=Array.from(document.querySelectorAll('video'));if(!vs.length)return null;let best=vs[0],bs=-1;for(const v of vs){const r=v.getBoundingClientRect(),a=Math.max(0,r.width*r.height)+(!v.paused?1e6:0);if(a>bs){bs=a;best=v;}}return best;}function playPause(){const v=fv();if(v){if(v.paused)v.play().catch(()=>{});else v.pause();return true;}document.dispatchEvent(new KeyboardEvent('keydown',{key:' ',code:'Space',keyCode:32,bubbles:true}));return true;}let lastSeekAt=0;function seek(d){const v=fv();if(!v||v.seeking)return false;const now=Date.now();if(now-lastSeekAt<350)return false;lastSeekAt=now;if(Number.isFinite(v.currentTime)){const t=Math.max(0,Math.min(Number.isFinite(v.duration)?v.duration:Infinity,v.currentTime+d));v.currentTime=t;return true;}const k=d<0?'ArrowLeft':'ArrowRight';document.dispatchEvent(new KeyboardEvent('keydown',{key:k,code:k,keyCode:d<0?37:39,bubbles:true}));return true;}function isPlayerActive(){const v=fv();if(!v||v.muted)return false;const r=v.getBoundingClientRect();return r.width>=innerWidth*0.55&&r.height>=innerHeight*0.45;}const P={skipIntro:/pular\s+(a\s+)?(abertura|introdu[c?][a?]o|intro)|skip\s+(intro|opening)|saltar\s+(introducci[o?]n|apertura|intro)/i,nextEpisode:/pr[o?]ximo\s+(epis[o?]dio|cap[i?]tulo)|epis[o?]dio\s+seguinte|next\s+episode|siguiente\s+(episodio|cap[i?]tulo)|episodio\s+siguiente/i,episodes:/(\bepis[o?]dios?\b|\btemporad(a|as)\b|\bcap[i?]tulos?\b|\bseason(s)?\b|\bepisode(s)?\b|lista\s+de\s+epis[o?]dios|selecionar\s+temporada)/i};function vis(e){const r=e.getBoundingClientRect();if(r.width<=0||r.height<=0)return false;const s=getComputedStyle(e);return s.display!=='none'&&s.visibility!=='hidden'&&parseFloat(s.opacity)>=0.1;}function fae(k){if(!isPlayerActive()&&k!=='episodes')return null;const re=P[k];if(!re)return null;for(const el of document.querySelectorAll('button, a, [role=""button""]')){const t=(((el.innerText||'')+' '+(el.getAttribute('aria-label')||'')+' '+(el.title||'')).replace(/\s+/g,' ').trim());if(t&&re.test(t)&&vis(el))return el;}return null;}function fbp(k){const el=fae(k);if(!el)return null;try{el.scrollIntoView({behavior:'instant',block:'nearest',inline:'nearest'});}catch(_){}const r=el.getBoundingClientRect();return r.width>0&&r.height>0?{x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}:null;}function cb(k){const el=fae(k);if(!el)return false;el.click();return true;}window.__smartTvPlayer={playPause,rewind:()=>seek(-10),forward:()=>seek(10),seekBy:(d)=>seek(d),currentTime:()=>{const v=fv();return v&&Number.isFinite(v.currentTime)?v.currentTime:-1;},isSeeking:()=>{const v=fv();return !!(v&&v.seeking);},isPlayerActive,findButtonPoint:fbp,clickButton:cb};})();";
+(function(){if(window.__smartTvPlayer&&window.__smartTvPlayer.v===3)return;function fv(){const vs=Array.from(document.querySelectorAll('video'));if(!vs.length)return null;let best=null,bs=-1;for(const v of vs){const r=v.getBoundingClientRect();if(r.width<=0||r.height<=0)continue;const a=r.width*r.height+(!v.paused&&v.readyState>=2?1e6:0)+(!v.muted&&v.volume>0?5e5:0);if(a>bs){bs=a;best=v;}}return best;}function isPlayerActive(){const v=fv();if(!v)return false;const r=v.getBoundingClientRect();if(r.width<innerWidth*0.65||r.height<innerHeight*0.55)return false;const path=(location.pathname||'').toLowerCase();if(/\/watch(\/|$|\?)|\/video\/|\/play\/|\/player\//i.test(path))return v.readyState>=1;if(v.muted||v.volume===0||v.readyState<2)return false;const cards=document.querySelectorAll('.title-card,.slider-item,[data-testid*=""card""],[data-testid*=""tile""]');let visC=0;for(const c of cards){const cr=c.getBoundingClientRect();if(cr.width>60&&cr.height>60&&cr.bottom>0&&cr.top<innerHeight){visC++;if(visC>=6)return false;}}return r.width>=innerWidth*0.78&&r.height>=innerHeight*0.68;}function playPause(){const v=fv();if(v){if(v.paused)v.play().catch(()=>{});else v.pause();return true;}document.dispatchEvent(new KeyboardEvent('keydown',{key:' ',code:'Space',keyCode:32,bubbles:true}));return true;}let lastSeekAt=0;function seek(d){const v=fv();if(!v||v.seeking)return false;const now=Date.now();if(now-lastSeekAt<350)return false;lastSeekAt=now;if(Number.isFinite(v.currentTime)){const t=Math.max(0,Math.min(Number.isFinite(v.duration)?v.duration:Infinity,v.currentTime+d));v.currentTime=t;return true;}const k=d<0?'ArrowLeft':'ArrowRight';document.dispatchEvent(new KeyboardEvent('keydown',{key:k,code:k,keyCode:d<0?37:39,bubbles:true}));return true;}const P={skipIntro:/pular\s+(a\s+)?(abertura|introdu[cç][aã]o|intro|recap|resumo)|skip\s+(intro|opening|recap)|saltar\s+(introducci[oó]n|apertura|intro)/i,nextEpisode:/pr[oó]ximo\s+(epis[oó]dio|cap[ií]tulo)|epis[oó]dio\s+seguinte|next\s+episode|siguiente\s+(episodio|cap[ií]tulo)|episodio\s+siguiente/i,episodes:/(\bepis[oó]dios?\b|\btemporad(a|as)\b|\bcap[ií]tulos?\b|\bseason(s)?\b|\bepisode(s)?\b|lista\s+de\s+epis[oó]dios|selecionar\s+temporada|ver\s+epis[oó]dios)/i};function vis(e){if(!e||!e.isConnected)return false;const r=e.getBoundingClientRect();if(r.width<=0||r.height<=0)return false;const s=getComputedStyle(e);return s.display!=='none'&&s.visibility!=='hidden'&&parseFloat(s.opacity)>=0.08;}function fae(k){if(!isPlayerActive()&&k!=='episodes')return null;if(k==='episodes'){const ds=['[data-uia=""control-episodes""]','button[data-uia*=""episodes"" i]','[data-testid*=""episodes-button"" i]','[data-testid*=""episode-list"" i]','.atvwebplayersdk-episodes-button','button[aria-label*=""Episódios"" i]','button[aria-label*=""Episodios"" i]','button[aria-label*=""Episodes"" i]'];for(const sel of ds){try{const el=document.querySelector(sel);if(el&&vis(el))return el;}catch(_){}}}const re=P[k];if(!re)return null;for(const el of document.querySelectorAll('button, a, [role=""button""]')){const t=(((el.innerText||'')+' '+(el.getAttribute('aria-label')||'')+' '+(el.getAttribute('data-uia')||'')+' '+(el.title||'')).replace(/\s+/g,' ').trim());if(!t)continue;if(k==='episodes'&&P.nextEpisode.test(t))continue;if(re.test(t)&&vis(el))return el;}return null;}function fbp(k){const el=fae(k);if(!el)return null;try{el.scrollIntoView({behavior:'instant',block:'nearest',inline:'nearest'});}catch(_){}const r=el.getBoundingClientRect();return r.width>0&&r.height>0?{x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}:null;}function cb(k){const el=fae(k);if(!el)return false;el.click();return true;}window.__smartTvPlayer={v:3,playPause,rewind:()=>seek(-10),forward:()=>seek(10),seekBy:(d)=>seek(d),currentTime:()=>{const v=fv();return v&&Number.isFinite(v.currentTime)?v.currentTime:-1;},isSeeking:()=>{const v=fv();return !!(v&&v.seeking);},isPlayerActive,findButtonPoint:fbp,clickButton:cb};})();";
 
     private const string FallbackSpatialNavJs = @"
 (function(){
-  if(window.__smartTvSpatialNav && window.__smartTvSpatialNav.v===6) return;
+  if(window.__smartTvSpatialNav && window.__smartTvSpatialNav.v===7) return;
   const FC='smarttv-dpad-focus', SID='smarttv-spatial-nav-style';
   let cur=null;
 
@@ -748,17 +755,18 @@ public sealed class WebViewHost : UserControl, IDisposable
     if(e.querySelector('img,svg,picture,video')) return false;
     if(e.closest('.previewModal--tags,[data-uia*=tags],.tag-item,.evidence-tags,footer,.member-footer')) return true;
     const st=getComputedStyle(e), r=e.getBoundingClientRect();
-    return st.display==='inline' || r.height<28;
+    return st.display==='inline' || r.height<24;
   }
 
-  function isVisible(e){
+  function isVisible(e, allowOffscreenX){
     if(!e||!e.isConnected) return false;
     if(isJunkLink(e)) return false;
     const st=getComputedStyle(e);
     if(st.display==='none'||st.visibility==='hidden'||parseFloat(st.opacity)<0.08||st.pointerEvents==='none') return false;
     const r=e.getBoundingClientRect();
     if(r.width<20||r.height<20) return false;
-    if(r.right<=2||r.left>=innerWidth-2||r.bottom<=-140||r.top>=innerHeight+220) return false;
+    const xm=allowOffscreenX?520:2;
+    if(r.right<=-xm||r.left>=innerWidth+xm||r.bottom<=-140||r.top>=innerHeight+220) return false;
     return true;
   }
 
@@ -772,9 +780,6 @@ public sealed class WebViewHost : UserControl, IDisposable
       return r.width>260&&r.height>200;
     });
     if(ms.length){
-      // Nested modal sections share the same classes (wrapper, container,
-      // metadata...). The scope must be the OUTERMOST overlay by visible
-      // area, never the last nested section in DOM order.
       let best=ms[0],bestArea=-1;
       for(const m of ms){
         const r=m.getBoundingClientRect();
@@ -783,11 +788,8 @@ public sealed class WebViewHost : UserControl, IDisposable
       }
       return best;
     }
-    // Generic overlay detection for newer modal markup without dialog
-    // semantics: a visible close button inside a large fixed container
-    // that is not the whole page.
     const closeBtn=document.querySelector('button[aria-label*=close i],button[aria-label*=fechar i],[data-testid*=close i]');
-    if(closeBtn && isVisible(closeBtn)){
+    if(closeBtn && isVisible(closeBtn,false)){
       let p=closeBtn.parentElement;
       while(p && p!==document.body && p!==document.documentElement){
         const r=p.getBoundingClientRect();
@@ -807,13 +809,13 @@ public sealed class WebViewHost : UserControl, IDisposable
     while(p && p!==document.body && p!==document.documentElement){
       const st=getComputedStyle(p);
       if(vertical && (st.overflowY==='auto'||st.overflowY==='scroll') && p.scrollHeight>p.clientHeight+16) return p;
-      if(!vertical && (st.overflowX==='auto'||st.overflowX==='scroll') && p.scrollWidth>p.clientWidth+16) return p;
+      if(!vertical && p.scrollWidth>p.clientWidth+16 && (st.overflowX==='auto'||st.overflowX==='scroll'||st.overflowX==='overlay')) return p;
       p=p.parentElement;
     }
     return window;
   }
 
-  function getFocusable(){
+  function getFocusable(allowOffscreenX){
     const sc=getScope();
     const sel=[
       'button:not([disabled])',
@@ -822,6 +824,9 @@ public sealed class WebViewHost : UserControl, IDisposable
       'input:not([disabled]):not([type=hidden])',
       'textarea:not([disabled])',
       'select:not([disabled])',
+      '.slider-item a',
+      '.title-card-container a',
+      '.title-card a',
       '[data-testid*=card]',
       '[data-testid*=tile]',
       '[data-testid*=set-item]',
@@ -831,13 +836,13 @@ public sealed class WebViewHost : UserControl, IDisposable
       '[class*=episode i] a',
       '[tabindex=""0""]'
     ].join(',');
-    const raw=Array.from(sc.querySelectorAll(sel)).filter(isVisible);
+    const raw=Array.from(sc.querySelectorAll(sel)).filter(e=>isVisible(e,!!allowOffscreenX));
     const out=[];
     for(const e of raw){
       const r=e.getBoundingClientRect();
       if(r.width>innerWidth*0.96 && r.height>innerHeight*0.96) continue;
-      // Drop near-duplicate nested targets (row container vs inner link in
-      // episode lists): overlapping rects make focus bounce between them.
+      const cls=(e.className && typeof e.className==='string')?e.className:'';
+      if(/handleNext|handlePrev/i.test(cls)) continue;
       const dup=out.some(o=>{
         const or=o.getBoundingClientRect();
         const ix=Math.max(0,Math.min(r.right,or.right)-Math.max(r.left,or.left));
@@ -857,16 +862,18 @@ public sealed class WebViewHost : UserControl, IDisposable
     inj();
     cur.classList.add(FC);
     try{ cur.focus({preventScroll:true}); }catch(_){}
-    try{ cur.scrollIntoView({behavior:'instant',block:'nearest',inline:'nearest'}); }catch(_){}
+    try{ cur.scrollIntoView({behavior:'instant',block:'nearest',inline:'center'}); }catch(_){
+      try{ cur.scrollIntoView({behavior:'instant',block:'nearest',inline:'nearest'}); }catch(__){}
+    }
   }
 
   function ensureFocus(){
     const sc=getScope();
-    if(cur && isVisible(cur) && (sc===document || sc.contains(cur))){
+    if(cur && isVisible(cur,false) && (sc===document || sc.contains(cur))){
       const cr=cur.getBoundingClientRect();
       if(cr.bottom>0 && cr.top<innerHeight && cr.right>0 && cr.left<innerWidth) return cur;
     }
-    const c=getFocusable();
+    const c=getFocusable(false);
     if(!c.length) return null;
     const pri=c.find(e=>/continuar|assistir|play|reproduzir/i.test((e.innerText||e.getAttribute('aria-label')||'')));
     setFocus(pri||c[0]);
@@ -877,41 +884,66 @@ public sealed class WebViewHost : UserControl, IDisposable
     const cx=cr.left+cr.width/2, cy=cr.top+cr.height/2;
     const ex=r.left+r.width/2, ey=r.top+r.height/2;
     if(dir==='RIGHT'){
-      const gap=r.left - cr.right;
       if(ex <= cx + 8) return null;
+      const gap=r.left - cr.right;
       const yOverlap=Math.min(cr.bottom,r.bottom)-Math.max(cr.top,r.top);
-      const perp=yOverlap>0 ? 0 : Math.min(Math.abs(r.top-cr.bottom), Math.abs(cr.top-r.bottom));
-      return { primary: Math.max(0, gap >= -12 ? gap : ex-cx), perp, sameBand: yOverlap>0 || Math.abs(ey-cy)<=Math.max(cr.height,r.height)*0.85 };
+      const maxH=Math.max(cr.height,r.height);
+      const sameBand=yOverlap>Math.min(cr.height,r.height)*0.2 || Math.abs(ey-cy)<=maxH*0.65;
+      const perp=yOverlap>0 ? Math.abs(ey-cy)*0.25 : Math.min(Math.abs(r.top-cr.bottom), Math.abs(cr.top-r.bottom));
+      return { primary: Math.max(0, gap >= -16 ? gap : ex-cx), perp, sameBand };
     }
     if(dir==='LEFT'){
-      const gap=cr.left - r.right;
       if(ex >= cx - 8) return null;
+      const gap=cr.left - r.right;
       const yOverlap=Math.min(cr.bottom,r.bottom)-Math.max(cr.top,r.top);
-      const perp=yOverlap>0 ? 0 : Math.min(Math.abs(r.top-cr.bottom), Math.abs(cr.top-r.bottom));
-      return { primary: Math.max(0, gap >= -12 ? gap : cx-ex), perp, sameBand: yOverlap>0 || Math.abs(ey-cy)<=Math.max(cr.height,r.height)*0.85 };
+      const maxH=Math.max(cr.height,r.height);
+      const sameBand=yOverlap>Math.min(cr.height,r.height)*0.2 || Math.abs(ey-cy)<=maxH*0.65;
+      const perp=yOverlap>0 ? Math.abs(ey-cy)*0.25 : Math.min(Math.abs(r.top-cr.bottom), Math.abs(cr.top-r.bottom));
+      return { primary: Math.max(0, gap >= -16 ? gap : cx-ex), perp, sameBand };
     }
     if(dir==='DOWN'){
-      const gap=r.top - cr.bottom;
       if(ey <= cy + 8) return null;
+      const gap=r.top - cr.bottom;
       const xOverlap=Math.min(cr.right,r.right)-Math.max(cr.left,r.left);
-      const perp=xOverlap>0 ? 0 : Math.min(Math.abs(r.left-cr.right), Math.abs(cr.left-r.right));
-      return { primary: Math.max(0, gap >= -12 ? gap : ey-cy), perp, sameBand: xOverlap>0 };
+      const maxW=Math.max(cr.width,r.width);
+      const sameBand=xOverlap>0 || Math.abs(ex-cx)<=maxW*0.6;
+      const perp=xOverlap>0 ? Math.abs(ex-cx)*0.3 : Math.min(Math.abs(r.left-cr.right), Math.abs(cr.left-r.right));
+      return { primary: Math.max(0, gap >= -16 ? gap : ey-cy), perp, sameBand };
     }
     if(dir==='UP'){
-      const gap=cr.top - r.bottom;
       if(ey >= cy - 8) return null;
+      const gap=cr.top - r.bottom;
       const xOverlap=Math.min(cr.right,r.right)-Math.max(cr.left,r.left);
-      const perp=xOverlap>0 ? 0 : Math.min(Math.abs(r.left-cr.right), Math.abs(cr.left-r.right));
-      return { primary: Math.max(0, gap >= -12 ? gap : cy-ey), perp, sameBand: xOverlap>0 };
+      const maxW=Math.max(cr.width,r.width);
+      const sameBand=xOverlap>0 || Math.abs(ex-cx)<=maxW*0.6;
+      const perp=xOverlap>0 ? Math.abs(ex-cx)*0.3 : Math.min(Math.abs(r.left-cr.right), Math.abs(cr.left-r.right));
+      return { primary: Math.max(0, gap >= -16 ? gap : cy-ey), perp, sameBand };
     }
     return null;
+  }
+
+  function triggerCarouselBtn(el, dir){
+    const sel = dir==='RIGHT'
+      ? '.handleNext,[data-uia*=""next"" i],[data-testid*=""next"" i],[data-testid*=""right"" i],button[aria-label*=""próximo"" i],button[aria-label*=""next"" i],button[aria-label*=""mais títulos"" i],button[aria-label*=""see more"" i]'
+      : '.handlePrev,[data-uia*=""prev"" i],[data-testid*=""prev"" i],[data-testid*=""left"" i],button[aria-label*=""anterior"" i],button[aria-label*=""prev"" i]';
+    let p=el.parentElement;
+    for(let d=0; d<8 && p && p!==document.body; d++){
+      const btn=p.querySelector(sel);
+      if(btn && btn!==el){
+        const br=btn.getBoundingClientRect();
+        if(br.width>0 && br.height>0){ try{ btn.click(); }catch(_){} return true; }
+      }
+      p=p.parentElement;
+    }
+    return false;
   }
 
   function move(dir){
     const c=ensureFocus();
     if(!c) return false;
     const cr=c.getBoundingClientRect();
-    const items=getFocusable();
+    const isH=(dir==='LEFT'||dir==='RIGHT');
+    const items=getFocusable(isH);
     let bestSame=null, bestSameScore=Infinity;
     let bestAny=null, bestAnyScore=Infinity;
 
@@ -920,32 +952,29 @@ public sealed class WebViewHost : UserControl, IDisposable
       const r=e.getBoundingClientRect();
       const d=edgeDist(cr, r, dir);
       if(!d) continue;
-      const score = d.primary + d.perp * (dir==='LEFT'||dir==='RIGHT' ? 4.0 : 1.6);
-      if(d.sameBand && score < bestSameScore){
-        bestSameScore=score; bestSame=e;
-      }
-      if(score < bestAnyScore){
-        bestAnyScore=score; bestAny=e;
-      }
+      const score = d.primary + d.perp * (isH ? 4.5 : 2.2);
+      if(d.sameBand && score < bestSameScore){ bestSameScore=score; bestSame=e; }
+      if(score < bestAnyScore){ bestAnyScore=score; bestAny=e; }
     }
 
-    const chosen = bestSame || ((dir==='UP'||dir==='DOWN') ? bestAny : (bestAnyScore < 420 ? bestAny : null));
-    if(chosen){
-      setFocus(chosen);
-      return true;
-    }
+    const chosen = isH ? bestSame : (bestSame || bestAny);
+    if(chosen){ setFocus(chosen); return true; }
 
-    // No candidate found in that direction -> scroll the ACTUAL scrollable container!
-    const vert = (dir==='UP'||dir==='DOWN');
+    const vert = !isH;
     const scroller = getScrollable(c, vert);
     if(vert){
-      const delta = (dir==='DOWN' ? 1 : -1) * Math.round(innerHeight * 0.42);
+      const delta = (dir==='DOWN' ? 1 : -1) * Math.round(innerHeight * 0.45);
       if(scroller===window) window.scrollBy({top:delta,behavior:'smooth'});
       else scroller.scrollBy({top:delta,behavior:'smooth'});
+      return true;
     } else {
-      // Horizontal carousel fallback (click slider next/prev or scroll container)
-      const delta = (dir==='RIGHT' ? 1 : -1) * 420;
-      if(scroller!==window) scroller.scrollBy({left:delta,behavior:'smooth'});
+      if(scroller!==window){
+        const before=scroller.scrollLeft;
+        const delta = (dir==='RIGHT' ? 1 : -1) * Math.round(scroller.clientWidth * 0.65);
+        scroller.scrollBy({left:delta,behavior:'smooth'});
+        if(scroller.scrollLeft!==before) return true;
+      }
+      if(triggerCarouselBtn(c, dir)) return true;
     }
     return false;
   }
@@ -977,7 +1006,7 @@ public sealed class WebViewHost : UserControl, IDisposable
   }
 
   function activationChanged(fp){
-    if(!cur || !cur.isConnected || !isVisible(cur)) return true;
+    if(!cur || !cur.isConnected || !isVisible(cur,false)) return true;
     return activationFingerprint() !== fp;
   }
 
@@ -995,9 +1024,7 @@ public sealed class WebViewHost : UserControl, IDisposable
     return true;
   }
 
-  function isInDialogScope(){
-    return getScope() !== document;
-  }
+  function isInDialogScope(){ return getScope() !== document; }
 
   function ok(){
     const e=ensureFocus();
@@ -1086,6 +1113,6 @@ public sealed class WebViewHost : UserControl, IDisposable
     return { x: Math.round(r.left+r.width/2), y: Math.round(r.top+r.height/2) };
   }
 
-  window.__smartTvSpatialNav={v:6,move,ok,getClickPoint,back,inputText,backspace,enter,ensureFocus,beginActivate,activationChanged,fallbackActivate,isInDialogScope,findClosePoint};
+  window.__smartTvSpatialNav={v:7,move,ok,getClickPoint,back,inputText,backspace,enter,ensureFocus,beginActivate,activationChanged,fallbackActivate,isInDialogScope,findClosePoint};
 })();";
 }

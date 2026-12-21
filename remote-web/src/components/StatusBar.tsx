@@ -31,6 +31,7 @@ interface StatusBarProps {
   onCancelShutdown?: () => void;
   onWakePc?: () => void;
   onOpenWindow?: () => void;
+  onExitApp?: () => void;
   onRequestAudioOutputs?: () => void;
   onSetAudioOutput?: (deviceId: string) => void;
 }
@@ -98,10 +99,13 @@ export function StatusBar({
   onRequestAudioOutputs,
   onSetAudioOutput,
   onOpenWindow,
+  onExitApp,
 }: StatusBarProps) {
   const meta = getStatusMeta(status);
   const [shutdownModalOpen, setShutdownModalOpen] = useState(false);
   const [disconnectModalOpen, setDisconnectModalOpen] = useState(false);
+  const [exitAppModalOpen, setExitAppModalOpen] = useState(false);
+  const [openWindowModalOpen, setOpenWindowModalOpen] = useState(false);
   const [audioModalOpen, setAudioModalOpen] = useState(false);
   const [audioLoading, setAudioLoading] = useState(false);
   const [audioTimedOut, setAudioTimedOut] = useState(false);
@@ -154,19 +158,19 @@ export function StatusBar({
   })();
 
   return (
-    <header className="w-full rounded-2xl bg-remote-surface border border-remote-border px-3 py-2.5 shadow-tactile space-y-2">
+    <header className="w-full shrink-0 rounded-2xl bg-remote-surface border border-remote-border px-3 py-2 shadow-tactile space-y-1.5">
       {/* Row 1: TV name + Status Pill + Settings/Unpair */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-remote-elevated border border-remote-border text-zinc-200">
-            <Tv className="h-4 w-4" />
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-remote-elevated border border-remote-border text-zinc-200">
+            <Tv className="h-3.5 w-3.5" />
           </div>
           <div className="flex items-center gap-1.5 min-w-0">
             <h1 className="truncate text-sm font-semibold text-zinc-100 leading-tight">
               {tvName || "SmartTV"}
             </h1>
             <span
-              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold tracking-wider ${meta.badgeClass}`}
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold tracking-wider ${meta.badgeClass}`}
             >
               <span className={`h-1.5 w-1.5 rounded-full ${meta.dotClass}`} />
               {meta.label}
@@ -179,26 +183,27 @@ export function StatusBar({
             type="button"
             onClick={onOpenSettings}
             aria-label="Configurações do servidor"
-            className="flex h-8 w-8 items-center justify-center rounded-xl bg-remote-elevated border border-remote-border text-zinc-400 hover:text-zinc-100 active:scale-95 transition"
+            title="Servidor oficial (bloqueado)"
+            className="flex h-7 w-7 items-center justify-center rounded-lg bg-remote-elevated border border-remote-border text-zinc-400 hover:text-zinc-100 active:scale-95 transition"
           >
-            <Settings className="h-4 w-4" />
+            <Settings className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
             onClick={() => setDisconnectModalOpen(true)}
             aria-label="Desparear ou trocar TV"
             title="Desparear / Trocar TV"
-            className="flex h-8 w-8 items-center justify-center rounded-xl bg-remote-elevated border border-remote-border text-zinc-300 hover:text-rose-300 hover:border-rose-500/30 active:scale-95 transition"
+            className="flex h-7 w-7 items-center justify-center rounded-lg bg-remote-elevated border border-remote-border text-zinc-300 hover:text-rose-300 hover:border-rose-500/30 active:scale-95 transition"
           >
             <Unlink className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
 
-      {/* Row 2: Volume + Audio Output + PC Lock badge + Desligar PC */}
-      <div className="flex items-center justify-between gap-2 border-t border-white/5 pt-2">
-        <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300">
+      {/* Row 2: Volume + Audio Output + PC Lock badge + Actions */}
+      <div className="flex items-center justify-between gap-1.5 border-t border-white/5 pt-1.5">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-zinc-200">
             {muted ? (
               <VolumeX className="h-3.5 w-3.5 text-rose-400" />
             ) : (
@@ -223,51 +228,64 @@ export function StatusBar({
           {inputLocked && (
             <span
               title="Modo Controle ativo"
-              className="inline-flex items-center gap-0.5 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300 border border-amber-500/25"
+              className="inline-flex items-center gap-0.5 rounded-md bg-amber-500/15 px-1 py-0.5 text-[9px] font-semibold text-amber-300 border border-amber-500/25"
             >
               <Lock className="h-2.5 w-2.5" />
-              PC
+              <span className="hidden min-[390px]:inline">PC</span>
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1 shrink-0">
           {status !== "TV_OFFLINE" && (
             <button
               type="button"
-              onClick={() => onOpenWindow?.()}
+              onClick={() => setOpenWindowModalOpen(true)}
               aria-label="Abrir SmartTV no PC"
               title="Abrir a tela do SmartTV no PC"
-              className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg bg-sky-950/60 border border-sky-500/40 px-2.5 text-[11px] font-semibold text-sky-300 hover:bg-sky-950/80 active:scale-95 transition"
+              className="flex h-7 items-center gap-1 whitespace-nowrap rounded-lg bg-sky-950/60 border border-sky-500/40 px-1.5 min-[390px]:px-2 text-[10px] min-[390px]:text-[11px] font-semibold text-sky-300 hover:bg-sky-950/80 active:scale-95 transition"
             >
-              <Monitor className="h-3.5 w-3.5" />
-              <span>Abrir SmartTV</span>
+              <Monitor className="h-3 w-3 shrink-0" />
+              <span>Abrir TV</span>
             </button>
           )}
-        {status === "TV_OFFLINE" ? (
-          <button
-            type="button"
-            onClick={() => onWakePc?.()}
-            aria-label="Ligar PC"
-            className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-950/60 border border-emerald-500/40 px-2.5 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-950/80 active:scale-95 transition"
-          >
-            <Power className="h-3.5 w-3.5" />
-            <span>Ligar PC</span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => {
-              setConfirmNow(false);
-              setShutdownModalOpen(true);
-            }}
-            aria-label="Desligar PC"
-            className="flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg bg-rose-950/60 border border-rose-500/40 px-2.5 text-[11px] font-semibold text-rose-300 hover:bg-rose-950/80 active:scale-95 transition"
-          >
-            <Power className="h-3.5 w-3.5" />
-            <span>Desligar PC</span>
-          </button>
-        )}
+          {status === "TV_OFFLINE" ? (
+            <button
+              type="button"
+              onClick={() => onWakePc?.()}
+              aria-label="Ligar PC"
+              className="flex h-7 items-center gap-1 whitespace-nowrap rounded-lg bg-emerald-950/60 border border-emerald-500/40 px-2 text-[10px] min-[390px]:text-[11px] font-semibold text-emerald-300 hover:bg-emerald-950/80 active:scale-95 transition"
+            >
+              <Power className="h-3 w-3 shrink-0" />
+              <span>Ligar PC</span>
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmNow(false);
+                  setShutdownModalOpen(true);
+                }}
+                aria-label="Desligar PC"
+                className="flex h-7 items-center gap-1 whitespace-nowrap rounded-lg bg-rose-950/60 border border-rose-500/40 px-1.5 min-[390px]:px-2 text-[10px] min-[390px]:text-[11px] font-semibold text-rose-300 hover:bg-rose-950/80 active:scale-95 transition"
+              >
+                <Power className="h-3 w-3 shrink-0" />
+                <span>Desligar PC</span>
+              </button>
+              <button
+                type="button"
+                disabled={status !== "CONNECTED"}
+                onClick={() => setExitAppModalOpen(true)}
+                aria-label="Sair do SmartTV"
+                title="Fechar SmartTV no PC"
+                className="flex h-7 items-center gap-1 whitespace-nowrap rounded-lg bg-rose-950/45 border border-rose-500/35 px-1.5 min-[390px]:px-2 text-[10px] min-[390px]:text-[11px] font-semibold text-rose-300 hover:bg-rose-950/65 active:scale-95 disabled:opacity-40 transition"
+              >
+                <Power className="h-3 w-3 shrink-0" />
+                <span>Sair</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -488,6 +506,87 @@ export function StatusBar({
                 className="rounded-xl bg-rose-600 py-2.5 text-xs font-semibold text-white hover:bg-rose-500 active:scale-95 transition"
               >
                 Desconectar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {exitAppModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-5 backdrop-blur-sm"
+          onClick={() => setExitAppModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-xs rounded-2xl bg-remote-surface border border-remote-border p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2 text-rose-300">
+              <Power className="h-5 w-5" />
+              <h3 className="text-base font-semibold text-white">
+                Fechar SmartTV no PC?
+              </h3>
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+              Isso encerrará o aplicativo da TV e devolverá o controle normal ao
+              computador.
+            </p>
+            <div className="mt-4 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setExitAppModalOpen(false)}
+                className="rounded-xl bg-remote-elevated border border-remote-border py-2.5 text-xs font-medium text-zinc-200 active:scale-95 transition"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onExitApp?.();
+                  setExitAppModalOpen(false);
+                }}
+                className="rounded-xl bg-rose-600 py-2.5 text-xs font-semibold text-white hover:bg-rose-500 active:scale-95 transition"
+              >
+                Fechar TV
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {openWindowModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-5 backdrop-blur-sm"
+          onClick={() => setOpenWindowModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-xs rounded-2xl bg-remote-surface border border-remote-border p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2 text-sky-300">
+              <Monitor className="h-5 w-5" />
+              <h3 className="text-base font-semibold text-white">
+                Abrir SmartTV no PC?
+              </h3>
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+              A janela do SmartTV será exibida na tela do computador.
+            </p>
+            <div className="mt-4 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setOpenWindowModalOpen(false)}
+                className="rounded-xl bg-remote-elevated border border-remote-border py-2.5 text-xs font-medium text-zinc-200 active:scale-95 transition"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenWindow?.();
+                  setOpenWindowModalOpen(false);
+                }}
+                className="rounded-xl bg-sky-600 py-2.5 text-xs font-semibold text-white hover:bg-sky-500 active:scale-95 transition"
+              >
+                Abrir TV
               </button>
             </div>
           </div>

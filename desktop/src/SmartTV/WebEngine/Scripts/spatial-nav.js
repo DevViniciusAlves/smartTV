@@ -1,342 +1,279 @@
-// SmartTV Spatial Navigation Engine for Streaming Web Apps (Netflix, Prime Video, Disney+, Max)
+// SmartTV Spatial Navigation Engine v7 for Streaming Web Apps (Netflix, Prime Video, Disney+, Max, Kick)
 (function () {
-  if (window.__smartTvSpatialNav && window.__smartTvSpatialNav.v === 6) return;
+  if (window.__smartTvSpatialNav && window.__smartTvSpatialNav.v === 7) return;
 
-  const FOCUS_CLASS = 'smarttv-dpad-focus';
-  const STYLE_ID = 'smarttv-spatial-nav-style';
+  const FC = 'smarttv-dpad-focus';
+  const SID = 'smarttv-spatial-nav-style';
+  let cur = null;
 
-  function injectStyles() {
-    if (document.getElementById(STYLE_ID)) return;
-    const style = document.createElement('style');
-    style.id = STYLE_ID;
-    style.textContent = `
-      .${FOCUS_CLASS} {
-        outline: 4px solid #38BDF8 !important;
-        outline-offset: 4px !important;
-        box-shadow: 0 0 0 6px rgba(56, 189, 248, 0.35), 0 0 28px rgba(56, 189, 248, 0.65) !important;
-        border-radius: 10px !important;
-        transition: transform 140ms ease, box-shadow 140ms ease !important;
-        z-index: 99999 !important;
-      }
-    `;
-    (document.head || document.documentElement).appendChild(style);
+  function inj() {
+    if (document.getElementById(SID)) return;
+    const s = document.createElement('style');
+    s.id = SID;
+    s.textContent =
+      '.' + FC + '{outline:3.5px solid #38BDF8!important;outline-offset:3px!important;' +
+      'box-shadow:0 0 0 6px rgba(56,189,248,.45),0 0 28px rgba(56,189,248,.85)!important;' +
+      'border-radius:10px!important;z-index:99999!important;transition:box-shadow .12s ease!important;}';
+    (document.head || document.documentElement).appendChild(s);
   }
 
-  let currentEl = null;
+  function isJunkLink(e) {
+    if (e.tagName !== 'A') return false;
+    if (e.closest('header,nav,[role=navigation]')) return false;
+    if (e.querySelector('img,svg,picture,video')) return false;
+    if (e.closest('.previewModal--tags,[data-uia*=tags],.tag-item,.evidence-tags,footer,.member-footer')) return true;
+    const st = getComputedStyle(e);
+    const r = e.getBoundingClientRect();
+    return st.display === 'inline' || r.height < 24;
+  }
 
-  function isVisible(el) {
-    if (!el || !el.isConnected) return false;
-    const style = window.getComputedStyle(el);
-    if (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity) === 0) {
+  function isVisible(e, allowOffscreenX) {
+    if (!e || !e.isConnected) return false;
+    if (isJunkLink(e)) return false;
+    const st = getComputedStyle(e);
+    if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) < 0.08 || st.pointerEvents === 'none') {
       return false;
     }
-    const rect = el.getBoundingClientRect();
-    return rect.width >= 16 && rect.height >= 16;
+    const r = e.getBoundingClientRect();
+    if (r.width < 20 || r.height < 20) return false;
+    const xMargin = allowOffscreenX ? 520 : 2;
+    if (r.right <= -xMargin || r.left >= innerWidth + xMargin) return false;
+    if (r.bottom <= -140 || r.top >= innerHeight + 220) return false;
+    return true;
   }
 
   function getScope() {
-    const sels = '[role="dialog"],[aria-modal="true"],.previewModal--wrapper,.previewModal--container,.detail-modal,[data-testid="modal"]';
-    const modals = Array.from(document.querySelectorAll(sels)).filter((m) => {
+    const sels = '[role=dialog],[aria-modal=true],.previewModal--wrapper,.previewModal--container,.detail-modal,[data-testid=modal],[data-uia=previewModal]';
+    const ms = Array.from(document.querySelectorAll(sels)).filter((m) => {
       if (!m.isConnected) return false;
-      const st = window.getComputedStyle(m);
+      const st = getComputedStyle(m);
       if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) < 0.08) return false;
       const r = m.getBoundingClientRect();
       return r.width > 260 && r.height > 200;
     });
-    if (modals.length) {
-      // Nested modal sections share the same classes (wrapper, container,
-      // metadata...). The scope must be the OUTERMOST overlay by visible
-      // area, never the last nested section in DOM order.
-      let best = modals[0];
-      let bestArea = -1;
-      for (const m of modals) {
+    if (ms.length) {
+      let best = ms[0], bestArea = -1;
+      for (const m of ms) {
         const r = m.getBoundingClientRect();
-        const area = Math.min(r.width, window.innerWidth) * Math.min(r.height, window.innerHeight);
+        const area = Math.min(r.width, innerWidth) * Math.min(r.height, innerHeight);
         if (area > bestArea) { bestArea = area; best = m; }
       }
       return best;
     }
-
-    const closeBtn = document.querySelector('button[aria-label*="close" i],button[aria-label*="fechar" i],[data-testid*="close" i]');
-    if (closeBtn && isVisible(closeBtn)) {
+    const closeBtn = document.querySelector('button[aria-label*=close i],button[aria-label*=fechar i],[data-testid*=close i]');
+    if (closeBtn && isVisible(closeBtn, false)) {
       let p = closeBtn.parentElement;
       while (p && p !== document.body && p !== document.documentElement) {
         const r = p.getBoundingClientRect();
-        if (r.width >= window.innerWidth * 0.35 && r.height >= window.innerHeight * 0.4 && r.width < window.innerWidth * 0.98) {
-          const st = window.getComputedStyle(p);
+        if (r.width >= innerWidth * 0.35 && r.height >= innerHeight * 0.4 && r.width < innerWidth * 0.98) {
+          const st = getComputedStyle(p);
           if (st.position === 'fixed' || st.position === 'absolute') return p;
         }
-        if (r.width >= window.innerWidth * 0.98) break;
+        if (r.width >= innerWidth * 0.98) break;
         p = p.parentElement;
       }
     }
     return document;
   }
 
-  function getFocusableElements() {
-    const selectors = [
-      'a[href]',
-      'button:not([disabled])',
-      'input:not([disabled]):not([type="hidden"])',
-      'textarea:not([disabled])',
-      'select:not([disabled])',
-      '[role="button"]',
-      '[role="link"]',
-      '[role="menuitem"]',
-      '[role="tab"]',
-      '[tabindex]:not([tabindex="-1"])',
-      '.title-card a',
-      '[data-uia*="episode" i] a',
-      '[class*="episode" i] a',
-      '[data-testid*="card"]',
-      '[data-testid*="tile"]'
-    ].join(',');
-
-    const scopeEl = getScope();
-    const nodes = Array.from(scopeEl.querySelectorAll(selectors));
-    const seen = new Set();
-    const result = [];
-    for (const el of nodes) {
-      if (seen.has(el)) continue;
-      if (!isVisible(el)) continue;
-      const rect = el.getBoundingClientRect();
-      // Ignore tiny or huge full-page wrappers
-      if (rect.width > window.innerWidth * 0.95 && rect.height > window.innerHeight * 0.95) continue;
-      seen.add(el);
-      // Drop near-duplicate nested targets (row container vs inner link in
-      // episode lists): overlapping rects make focus bounce between them.
-      const overlaps = result.some((o) => {
-        const or = o.getBoundingClientRect();
-        const ix = Math.max(0, Math.min(rect.right, or.right) - Math.max(rect.left, or.left));
-        const iy = Math.max(0, Math.min(rect.bottom, or.bottom) - Math.max(rect.top, or.top));
-        const minArea = Math.min(rect.width * rect.height, or.width * or.height);
-        return minArea > 0 && (ix * iy) / minArea > 0.6;
-      });
-      if (!overlaps) result.push(el);
+  function getScrollable(startEl, vertical) {
+    let p = startEl;
+    while (p && p !== document.body && p !== document.documentElement) {
+      const st = getComputedStyle(p);
+      if (vertical && (st.overflowY === 'auto' || st.overflowY === 'scroll') && p.scrollHeight > p.clientHeight + 16) {
+        return p;
+      }
+      if (!vertical && p.scrollWidth > p.clientWidth + 16 && (st.overflowX === 'auto' || st.overflowX === 'scroll' || st.overflowX === 'overlay')) {
+        return p;
+      }
+      p = p.parentElement;
     }
-    return result;
+    return window;
   }
 
-  function setFocus(el) {
-    if (!el) return;
-    if (currentEl && currentEl !== el) {
-      currentEl.classList.remove(FOCUS_CLASS);
+  function getFocusable(allowOffscreenX) {
+    const sc = getScope();
+    const sel = [
+      'button:not([disabled])',
+      '[role=button]:not([aria-disabled=true])',
+      'a[href]',
+      'input:not([disabled]):not([type=hidden])',
+      'textarea:not([disabled])',
+      'select:not([disabled])',
+      '.slider-item a',
+      '.title-card-container a',
+      '.title-card a',
+      '[data-testid*=card]',
+      '[data-testid*=tile]',
+      '[data-testid*=set-item]',
+      '.titleCardList--container',
+      '.episodeSelector-container .titleCard-imageWrapper',
+      '[data-uia*=episode i] a',
+      '[class*=episode i] a',
+      '[tabindex="0"]'
+    ].join(',');
+    const raw = Array.from(sc.querySelectorAll(sel)).filter((e) => isVisible(e, !!allowOffscreenX));
+    const out = [];
+    for (const e of raw) {
+      const r = e.getBoundingClientRect();
+      if (r.width > innerWidth * 0.96 && r.height > innerHeight * 0.96) continue;
+      // Skip carousel arrow buttons during normal horizontal card stepping so we land on cards first
+      const cls = (e.className && typeof e.className === 'string') ? e.className : '';
+      if (/handleNext|handlePrev/i.test(cls)) continue;
+      const dup = out.some((o) => {
+        const or = o.getBoundingClientRect();
+        const ix = Math.max(0, Math.min(r.right, or.right) - Math.max(r.left, or.left));
+        const iy = Math.max(0, Math.min(r.bottom, or.bottom) - Math.max(r.top, or.top));
+        const minArea = Math.min(r.width * r.height, or.width * or.height);
+        return minArea > 0 && (ix * iy) / minArea > 0.6;
+      });
+      if (!dup) out.push(e);
     }
-    currentEl = el;
-    injectStyles();
-    currentEl.classList.add(FOCUS_CLASS);
-    try {
-      currentEl.focus({ preventScroll: true });
-    } catch (_) {}
-    try {
-      currentEl.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'nearest' });
-    } catch (_) {
-      try {
-        currentEl.scrollIntoView();
-      } catch (__) {}
+    return out;
+  }
+
+  function setFocus(e) {
+    if (!e) return;
+    if (cur && cur !== e) cur.classList.remove(FC);
+    cur = e;
+    inj();
+    cur.classList.add(FC);
+    try { cur.focus({ preventScroll: true }); } catch (_) {}
+    try { cur.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'center' }); } catch (_) {
+      try { cur.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'nearest' }); } catch (__) {}
     }
   }
 
   function ensureFocus() {
     const sc = getScope();
-    if (currentEl && isVisible(currentEl) && (sc === document || sc.contains(currentEl))) {
-      const cr = currentEl.getBoundingClientRect();
-      if (cr.bottom > 0 && cr.top < window.innerHeight && cr.right > 0 && cr.left < window.innerWidth) return currentEl;
+    if (cur && isVisible(cur, false) && (sc === document || sc.contains(cur))) {
+      const cr = cur.getBoundingClientRect();
+      if (cr.bottom > 0 && cr.top < innerHeight && cr.right > 0 && cr.left < innerWidth) return cur;
     }
-    const candidates = getFocusableElements();
-    if (candidates.length === 0) return null;
-
-    // Prefer an element near the upper-center of the viewport
-    const targetX = window.innerWidth * 0.35;
-    const targetY = window.innerHeight * 0.35;
-    let best = candidates[0];
-    let bestDist = Infinity;
-    for (const el of candidates) {
-      const r = el.getBoundingClientRect();
-      if (r.bottom < 0 || r.top > window.innerHeight) continue;
-      const cx = r.left + r.width / 2;
-      const cy = r.top + r.height / 2;
-      const d = Math.hypot(cx - targetX, cy - targetY);
-      if (d < bestDist) {
-        bestDist = d;
-        best = el;
-      }
-    }
-    setFocus(best);
-    return best;
+    const c = getFocusable(false);
+    if (!c.length) return null;
+    const pri = c.find((e) => /continuar|assistir|play|reproduzir/i.test((e.innerText || e.getAttribute('aria-label') || '')));
+    setFocus(pri || c[0]);
+    return pri || c[0];
   }
 
-  function move(direction) {
-    const current = ensureFocus();
-    if (!current) return false;
+  function edgeDist(cr, r, dir) {
+    const cx = cr.left + cr.width / 2, cy = cr.top + cr.height / 2;
+    const ex = r.left + r.width / 2, ey = r.top + r.height / 2;
+    if (dir === 'RIGHT') {
+      if (ex <= cx + 8) return null;
+      const gap = r.left - cr.right;
+      const yOverlap = Math.min(cr.bottom, r.bottom) - Math.max(cr.top, r.top);
+      const maxH = Math.max(cr.height, r.height);
+      const sameBand = yOverlap > Math.min(cr.height, r.height) * 0.2 || Math.abs(ey - cy) <= maxH * 0.65;
+      const perp = yOverlap > 0 ? Math.abs(ey - cy) * 0.25 : Math.min(Math.abs(r.top - cr.bottom), Math.abs(cr.top - r.bottom));
+      return { primary: Math.max(0, gap >= -16 ? gap : ex - cx), perp, sameBand };
+    }
+    if (dir === 'LEFT') {
+      if (ex >= cx - 8) return null;
+      const gap = cr.left - r.right;
+      const yOverlap = Math.min(cr.bottom, r.bottom) - Math.max(cr.top, r.top);
+      const maxH = Math.max(cr.height, r.height);
+      const sameBand = yOverlap > Math.min(cr.height, r.height) * 0.2 || Math.abs(ey - cy) <= maxH * 0.65;
+      const perp = yOverlap > 0 ? Math.abs(ey - cy) * 0.25 : Math.min(Math.abs(r.top - cr.bottom), Math.abs(cr.top - r.bottom));
+      return { primary: Math.max(0, gap >= -16 ? gap : cx - ex), perp, sameBand };
+    }
+    if (dir === 'DOWN') {
+      if (ey <= cy + 8) return null;
+      const gap = r.top - cr.bottom;
+      const xOverlap = Math.min(cr.right, r.right) - Math.max(cr.left, r.left);
+      const maxW = Math.max(cr.width, r.width);
+      const sameBand = xOverlap > 0 || Math.abs(ex - cx) <= maxW * 0.6;
+      const perp = xOverlap > 0 ? Math.abs(ex - cx) * 0.3 : Math.min(Math.abs(r.left - cr.right), Math.abs(cr.left - r.right));
+      return { primary: Math.max(0, gap >= -16 ? gap : ey - cy), perp, sameBand };
+    }
+    if (dir === 'UP') {
+      if (ey >= cy - 8) return null;
+      const gap = cr.top - r.bottom;
+      const xOverlap = Math.min(cr.right, r.right) - Math.max(cr.left, r.left);
+      const maxW = Math.max(cr.width, r.width);
+      const sameBand = xOverlap > 0 || Math.abs(ex - cx) <= maxW * 0.6;
+      const perp = xOverlap > 0 ? Math.abs(ex - cx) * 0.3 : Math.min(Math.abs(r.left - cr.right), Math.abs(cr.left - r.right));
+      return { primary: Math.max(0, gap >= -16 ? gap : cy - ey), perp, sameBand };
+    }
+    return null;
+  }
 
-    const curRect = current.getBoundingClientRect();
-    const curCx = curRect.left + curRect.width / 2;
-    const curCy = curRect.top + curRect.height / 2;
+  function triggerCarouselButton(currentEl, dir) {
+    const isRight = dir === 'RIGHT';
+    const sel = isRight
+      ? '.handleNext,[data-uia*="next" i],[data-testid*="next" i],[data-testid*="right" i],button[aria-label*="próximo" i],button[aria-label*="next" i],button[aria-label*="mais títulos" i],button[aria-label*="see more" i]'
+      : '.handlePrev,[data-uia*="prev" i],[data-testid*="prev" i],[data-testid*="left" i],button[aria-label*="anterior" i],button[aria-label*="prev" i]';
 
-    const candidates = getFocusableElements();
-    let bestEl = null;
-    let bestScore = Infinity;
-
-    for (const el of candidates) {
-      if (el === current) continue;
-      const r = el.getBoundingClientRect();
-      const cx = r.left + r.width / 2;
-      const cy = r.top + r.height / 2;
-
-      const dx = cx - curCx;
-      const dy = cy - curCy;
-
-      let primary = 0;
-      let secondary = 0;
-
-      if (direction === 'UP') {
-        if (dy >= -8) continue;
-        primary = -dy;
-        secondary = Math.abs(dx);
-      } else if (direction === 'DOWN') {
-        if (dy <= 8) continue;
-        primary = dy;
-        secondary = Math.abs(dx);
-      } else if (direction === 'LEFT') {
-        if (dx >= -8) continue;
-        primary = -dx;
-        secondary = Math.abs(dy);
-      } else if (direction === 'RIGHT') {
-        if (dx <= 8) continue;
-        primary = dx;
-        secondary = Math.abs(dy);
-      } else {
-        return false;
+    let p = currentEl.parentElement;
+    for (let depth = 0; depth < 8 && p && p !== document.body; depth++) {
+      const btn = p.querySelector(sel);
+      if (btn && btn !== currentEl) {
+        const br = btn.getBoundingClientRect();
+        if (br.width > 0 && br.height > 0) {
+          try { btn.click(); } catch (_) {}
+          return true;
+        }
       }
-
-      // Penalize elements that are too far off the perpendicular axis
-      const score = primary + secondary * 2.4;
-      if (score < bestScore) {
-        bestScore = score;
-        bestEl = el;
-      }
-    }
-
-    if (bestEl) {
-      setFocus(bestEl);
-      return true;
-    }
-
-    // Fallback: scroll page if no element found in UP/DOWN
-    if (direction === 'DOWN') {
-      window.scrollBy({ top: window.innerHeight * 0.55, behavior: 'smooth' });
-      return true;
-    }
-    if (direction === 'UP') {
-      window.scrollBy({ top: -window.innerHeight * 0.55, behavior: 'smooth' });
-      return true;
+      p = p.parentElement;
     }
     return false;
   }
 
-  function ok() {
-    const el = ensureFocus();
-    if (!el) return false;
-    if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
-      el.focus();
-      return true;
-    }
-    el.click();
-    return true;
-  }
+  function move(dir) {
+    const c = ensureFocus();
+    if (!c) return false;
+    const cr = c.getBoundingClientRect();
+    const isHoriz = dir === 'LEFT' || dir === 'RIGHT';
+    const items = getFocusable(isHoriz);
 
-  function back() {
-    // 1. Try to close any visible modal/dialog close button
-    const closeSelectors = [
-      'button[aria-label*="Close" i]',
-      'button[aria-label*="Fechar" i]',
-      'button[aria-label*="Back" i]',
-      'button[aria-label*="Voltar" i]',
-      '[data-testid*="close" i]',
-      '[data-uia*="close" i]',
-      '[role="button"][aria-label*="close" i]',
-      '.previewModal-close'
-    ].join(',');
+    let bestSame = null, bestSameScore = Infinity;
+    let bestAny = null, bestAnyScore = Infinity;
 
-    const closeBtn = document.querySelector(closeSelectors);
-    if (closeBtn && isVisible(closeBtn)) {
-      const o = { bubbles: true, cancelable: true, composed: true };
-      try { closeBtn.dispatchEvent(new PointerEvent('pointerdown', { ...o, pointerType: 'mouse', button: 0, buttons: 1 })); } catch (_) {}
-      try { closeBtn.dispatchEvent(new MouseEvent('mousedown', { ...o, button: 0, buttons: 1 })); } catch (_) {}
-      try { closeBtn.dispatchEvent(new PointerEvent('pointerup', { ...o, pointerType: 'mouse', button: 0, buttons: 0 })); } catch (_) {}
-      try { closeBtn.dispatchEvent(new MouseEvent('mouseup', { ...o, button: 0, buttons: 0 })); } catch (_) {}
-      try { closeBtn.dispatchEvent(new MouseEvent('click', { ...o, button: 0, buttons: 0 })); } catch (_) {}
-      try { closeBtn.click(); } catch (_) {}
-      return true;
+    for (const e of items) {
+      if (e === c) continue;
+      const r = e.getBoundingClientRect();
+      const d = edgeDist(cr, r, dir);
+      if (!d) continue;
+      const score = d.primary + d.perp * (isHoriz ? 4.5 : 2.2);
+      if (d.sameBand && score < bestSameScore) {
+        bestSameScore = score;
+        bestSame = e;
+      }
+      if (score < bestAnyScore) {
+        bestAnyScore = score;
+        bestAny = e;
+      }
     }
 
-    // 2. Dispatch Escape key
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
-
-    // 3. Navigate back in history if possible
-    if (window.history.length > 1) {
-      window.history.back();
+    // For LEFT/RIGHT: strictly stay on the same row so focus never jumps up/down randomly.
+    // For UP/DOWN: prefer aligned column (bestSame), fall back to nearest row item (bestAny).
+    const chosen = isHoriz ? bestSame : (bestSame || bestAny);
+    if (chosen) {
+      setFocus(chosen);
       return true;
     }
-    return false;
-  }
 
-  function inputText(text) {
-    const active = document.activeElement;
-    const target = (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable))
-      ? active
-      : document.querySelector('input[type="search"], input[type="text"], input:not([type="hidden"]), textarea');
-
-    if (!target) return false;
-    target.focus();
-    if (target.isContentEditable) {
-      document.execCommand('insertText', false, text);
+    const vert = !isHoriz;
+    const scroller = getScrollable(c, vert);
+    if (vert) {
+      const delta = (dir === 'DOWN' ? 1 : -1) * Math.round(innerHeight * 0.45);
+      if (scroller === window) window.scrollBy({ top: delta, behavior: 'smooth' });
+      else scroller.scrollBy({ top: delta, behavior: 'smooth' });
+      return true;
     } else {
-      const proto = target.tagName === 'TEXTAREA'
-        ? window.HTMLTextAreaElement.prototype
-        : window.HTMLInputElement.prototype;
-      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-      const nextVal = (target.value || '') + text;
-      if (setter) setter.call(target, nextVal);
-      else target.value = nextVal;
-      target.dispatchEvent(new Event('input', { bubbles: true }));
-      target.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-    return true;
-  }
-
-  function backspace() {
-    const active = document.activeElement;
-    if (!active) return false;
-    if (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA') {
-      const val = active.value || '';
-      if (val.length > 0) {
-        const proto = active.tagName === 'TEXTAREA'
-          ? window.HTMLTextAreaElement.prototype
-          : window.HTMLInputElement.prototype;
-        const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-        const nextVal = val.slice(0, -1);
-        if (setter) setter.call(active, nextVal);
-        else active.value = nextVal;
-        active.dispatchEvent(new Event('input', { bubbles: true }));
+      if (scroller !== window) {
+        const before = scroller.scrollLeft;
+        const delta = (dir === 'RIGHT' ? 1 : -1) * Math.round(scroller.clientWidth * 0.65);
+        scroller.scrollBy({ left: delta, behavior: 'smooth' });
+        if (scroller.scrollLeft !== before) return true;
       }
-      return true;
+      // Fallback for CSS transform carousels (Netflix, Prime, Disney+, Max)
+      if (triggerCarouselButton(c, dir)) {
+        return true;
+      }
     }
     return false;
-  }
-
-  function enter() {
-    const active = document.activeElement;
-    if (active) {
-      active.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
-      active.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
-      if (active.form) {
-        try { active.form.requestSubmit(); } catch (_) {}
-      }
-      return true;
-    }
-    return ok();
   }
 
   function getClickPoint() {
@@ -348,17 +285,11 @@
     return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), tag: e.tagName };
   }
 
-  // Fingerprint of "where the user is" used to verify whether an activation
-  // (CDP click) actually changed anything before falling back to synthetic
-  // events — otherwise a successful click could get fired twice.
   function activationFingerprint() {
-    let v = '';
-    let best = null;
-    let bestArea = -1;
+    let v = '', best = null, bs = -1;
     for (const el of document.querySelectorAll('video')) {
-      const r = el.getBoundingClientRect();
-      const a = Math.max(0, r.width * r.height);
-      if (a > bestArea) { bestArea = a; best = el; }
+      const r = el.getBoundingClientRect(), a = Math.max(0, r.width * r.height);
+      if (a > bs) { bs = a; best = el; }
     }
     if (best) v = (best.paused ? 'p' : 'r') + Math.floor(best.currentTime || 0);
     const dialogs = document.querySelectorAll('[role="dialog"],[aria-modal="true"]').length;
@@ -371,16 +302,11 @@
     try { e.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'nearest' }); } catch (_) {}
     const r = e.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return null;
-    return {
-      x: Math.round(r.left + r.width / 2),
-      y: Math.round(r.top + r.height / 2),
-      tag: e.tagName,
-      fp: activationFingerprint()
-    };
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), tag: e.tagName, fp: activationFingerprint() };
   }
 
   function activationChanged(fp) {
-    if (!currentEl || !currentEl.isConnected || !isVisible(currentEl)) return true;
+    if (!cur || !cur.isConnected || !isVisible(cur, false)) return true;
     return activationFingerprint() !== fp;
   }
 
@@ -394,22 +320,66 @@
     try { e.dispatchEvent(new PointerEvent('pointerup', { ...o, pointerType: 'mouse', button: 0, buttons: 0 })); } catch (_) {}
     try { e.dispatchEvent(new MouseEvent('mouseup', { ...o, button: 0, buttons: 0 })); } catch (_) {}
     try { e.dispatchEvent(new MouseEvent('click', { ...o, button: 0, buttons: 0 })); } catch (_) {}
-    if (e.tagName === 'A' && e.href) {
-      try { e.click(); } catch (_) {}
-    }
+    if (e.tagName === 'A' && e.href) { try { e.click(); } catch (_) {} }
     return true;
   }
 
   function isInDialogScope() {
-    const dialogs = document.querySelectorAll('[role="dialog"],[aria-modal="true"]');
-    for (const d of dialogs) {
-      if (isVisible(d)) return true;
+    return getScope() !== document;
+  }
+
+  function ok() {
+    const e = ensureFocus();
+    if (!e) return false;
+    e.click();
+    setTimeout(() => ensureFocus(), 320);
+    return true;
+  }
+
+  function back() {
+    const sc = getScope();
+    if (sc !== document) {
+      const closeBtn = sc.querySelector('button[aria-label*=close i],button[aria-label*=fechar i],.previewModal-close,[data-uia=previewModal-closebtn],[data-testid=close-button]');
+      if (closeBtn) {
+        const o = { bubbles: true, cancelable: true, composed: true };
+        try { closeBtn.dispatchEvent(new PointerEvent('pointerdown', { ...o, pointerType: 'mouse', button: 0, buttons: 1 })); } catch (_) {}
+        try { closeBtn.dispatchEvent(new MouseEvent('mousedown', { ...o, button: 0, buttons: 1 })); } catch (_) {}
+        try { closeBtn.dispatchEvent(new PointerEvent('pointerup', { ...o, pointerType: 'mouse', button: 0, buttons: 0 })); } catch (_) {}
+        try { closeBtn.dispatchEvent(new MouseEvent('mouseup', { ...o, button: 0, buttons: 0 })); } catch (_) {}
+        try { closeBtn.dispatchEvent(new MouseEvent('click', { ...o, button: 0, buttons: 0 })); } catch (_) {}
+        try { closeBtn.click(); } catch (_) {}
+        setTimeout(() => ensureFocus(), 300);
+        return true;
+      }
+    }
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
+    if (history.length > 1) { history.back(); return true; }
+    return false;
+  }
+
+  function inputText(t) {
+    const a = document.activeElement;
+    if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) {
+      a.value = (a.value || '') + t;
+      a.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
     }
     return false;
   }
 
-  let lastScopeEl = null;
+  function backspace() {
+    const a = document.activeElement;
+    if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) {
+      a.value = (a.value || '').slice(0, -1);
+      a.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    }
+    return false;
+  }
 
+  function enter() { return ok(); }
+
+  let lastScopeEl = null;
   function watchScopeChanges() {
     if (window.__smartTvScopeWatch) return;
     lastScopeEl = getScope();
@@ -425,7 +395,7 @@
             const sc = getScope();
             if (sc !== lastScopeEl) {
               lastScopeEl = sc;
-              currentEl = null;
+              cur = null;
               ensureFocus();
             }
           } catch (_) {}
@@ -435,30 +405,29 @@
       window.__smartTvScopeWatch = obs;
     } catch (_) {}
   }
-
   if (document.body) { watchScopeChanges(); }
   else { document.addEventListener('DOMContentLoaded', watchScopeChanges, { once: true }); }
 
   function findClosePoint() {
     const sc = getScope();
     if (sc === document) return null;
-    const btn = sc.querySelector('button[aria-label*="close" i],button[aria-label*="fechar" i],[role="button"][aria-label*="close" i],[data-uia*="close" i],[data-testid*="close" i],.previewModal-close');
+    const btn = sc.querySelector('button[aria-label*=close i],button[aria-label*=fechar i],[role=button][aria-label*=close i],[data-uia*=close i],[data-testid*=close i],.previewModal-close');
     if (!btn) return null;
     const r = btn.getBoundingClientRect();
-    if (r.width <= 0 || r.height <= 0 || r.bottom <= 0 || r.top >= window.innerHeight || r.right <= 0 || r.left >= window.innerWidth) return null;
+    if (r.width <= 0 || r.height <= 0 || r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth) return null;
     return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
   }
 
   window.__smartTvSpatialNav = {
-    v: 6,
+    v: 7,
     move,
     ok,
+    getClickPoint,
     back,
     inputText,
     backspace,
     enter,
     ensureFocus,
-    getClickPoint,
     beginActivate,
     activationChanged,
     fallbackActivate,

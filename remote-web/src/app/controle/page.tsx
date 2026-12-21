@@ -8,7 +8,7 @@ import React, {
   useCallback,
 } from "react";
 import { useSearchParams } from "next/navigation";
-import { Keyboard, MousePointer2, X, Check } from "lucide-react";
+import { Keyboard, MousePointer2, X, Lock, ShieldCheck, ArrowLeft, Home, Menu } from "lucide-react";
 import {
   ConnectionStatus,
   DEFAULT_TV_STATE,
@@ -21,11 +21,14 @@ import {
   getOrCreatePhoneId,
   getSavedRelayUrl,
   getWakeMac,
+  loadLastTvState,
   loadPairingData,
+  OFFICIAL_RELAY_URL,
   PairingData,
+  saveLastTvState,
   savePairingData,
-  saveRelayUrl,
   saveWakeMac,
+  warmUpDeviceNameDetection,
 } from "@/lib/storage";
 import { RemoteWsClient } from "@/lib/wsClient";
 import { StatusBar } from "@/components/StatusBar";
@@ -39,11 +42,11 @@ import { TouchpadDrawer } from "@/components/TouchpadDrawer";
 function ControleContent() {
   const searchParams = useSearchParams();
   const urlCode = searchParams.get("code") || "";
+  const isPreview = searchParams.get("preview") === "1";
 
   const [hydrated, setHydrated] = useState(false);
   const [pairing, setPairing] = useState<PairingData | null>(null);
-  const [relayUrl, setRelayUrl] = useState("");
-  const [status, setStatus] = useState<ConnectionStatus>("DISCONNECTED");
+  const [status, setStatus] = useState<ConnectionStatus>("CONNECTING");
   const [tvState, setTvState] = useState<TvState>(DEFAULT_TV_STATE);
 
   const [waitingApproval, setWaitingApproval] = useState(false);
@@ -53,7 +56,7 @@ function ControleContent() {
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [touchpadOpen, setTouchpadOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsUrlInput, setSettingsUrlInput] = useState("");
+  const [confirmHomeOpen, setConfirmHomeOpen] = useState(false);
 
   const clientRef = useRef<RemoteWsClient | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -65,8 +68,10 @@ function ControleContent() {
     toastTimerRef.current = setTimeout(() => setToast(null), 2600);
   }, []);
 
-  // Initialize WebSocket client once
+  // Initialize WebSocket client immediately on mount
   useEffect(() => {
+    warmUpDeviceNameDetection();
+
     const client = new RemoteWsClient({
       onStatusChange: (nextStatus) => {
         setStatus(nextStatus);
@@ -77,13 +82,12 @@ function ControleContent() {
       },
       onPairApproved: ({ tvId, pairToken, tvName, state }) => {
         const phoneId = getOrCreatePhoneId();
-        const currentRelay = getSavedRelayUrl();
         const nextPairing: PairingData = {
           tvId,
           phoneId,
           pairToken,
           tvName,
-          relayUrl: currentRelay,
+          relayUrl: OFFICIAL_RELAY_URL,
         };
         savePairingData(nextPairing);
         setPairing(nextPairing);
@@ -92,11 +96,11 @@ function ControleContent() {
         if (state?.macAddress) {
           saveWakeMac(state.macAddress);
         }
-        if (state) {
-          setTvState((prev) => ({ ...prev, ...state, tvName }));
-        } else {
-          setTvState((prev) => ({ ...prev, tvName }));
-        }
+        setTvState((prev) => {
+          const merged = { ...prev, ...(state || {}), tvName };
+          saveLastTvState(merged);
+          return merged;
+        });
         showToast(`Conectado à ${tvName}`);
       },
       onPairRejected: (reason) => {
@@ -113,7 +117,11 @@ function ControleContent() {
         if (partial.macAddress) {
           saveWakeMac(partial.macAddress);
         }
-        setTvState((prev) => ({ ...prev, ...partial }));
+        setTvState((prev) => {
+          const merged = { ...prev, ...partial };
+          saveLastTvState(merged);
+          return merged;
+        });
       },
       onTvFeedback: (_kind, message) => {
         if (message) showToast(message);
@@ -130,21 +138,45 @@ function ControleContent() {
 
     clientRef.current = client;
 
+    if (isPreview) {
+      setPairing({
+        tvId: "preview-tv",
+        phoneId: "preview-phone",
+        pairToken: "preview-token",
+        tvName: "VINI",
+        relayUrl: OFFICIAL_RELAY_URL,
+      });
+      setStatus("CONNECTED");
+      setTvState({
+        ...DEFAULT_TV_STATE,
+        tvName: "VINI",
+        volume: 41,
+        activeStream: "netflix",
+        inputLocked: true,
+        playerActive: true,
+      });
+      setHydrated(true);
+      return;
+    }
+
     const savedRelay = getSavedRelayUrl();
-    setRelayUrl(savedRelay);
-    setSettingsUrlInput(savedRelay);
-
     const savedPairing = loadPairingData();
-    const cleanedUrlCode = urlCode.replace(/[^0-9a-zA-Z]/g, "").toUpperCase().slice(0, 6);
+    const cachedState = loadLastTvState();
+    const cleanedUrlCode = urlCode
+      .replace(/[^0-9a-zA-Z]/g, "")
+      .toUpperCase()
+      .slice(0, 6);
 
-    if (cleanedUrlCode.length === 6 && autoPairedCodeRef.current !== cleanedUrlCode) {
+    if (
+      cleanedUrlCode.length === 6 &&
+      autoPairedCodeRef.current !== cleanedUrlCode
+    ) {
       autoPairedCodeRef.current = cleanedUrlCode;
       const phoneId = getOrCreatePhoneId();
       setWaitingApproval(true);
       setPairError(null);
       client.pairWithCode(savedRelay, cleanedUrlCode, phoneId);
 
-      // Remove ?code= from URL bar cleanly so reload doesn't re-trigger pairing
       try {
         const nextUrl = new URL(window.location.href);
         nextUrl.searchParams.delete("code");
@@ -154,8 +186,14 @@ function ControleContent() {
       }
     } else if (savedPairing) {
       setPairing(savedPairing);
-      setTvState((prev) => ({ ...prev, tvName: savedPairing.tvName }));
+      setTvState((prev) => ({
+        ...prev,
+        ...(cachedState || {}),
+        tvName: savedPairing.tvName,
+      }));
       client.connectWithPairing(savedPairing);
+    } else {
+      setStatus("DISCONNECTED");
     }
 
     setHydrated(true);
@@ -164,38 +202,14 @@ function ControleContent() {
       client.disconnect();
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
-  }, [showToast, urlCode]);
+  }, [isPreview, showToast, urlCode]);
 
-  const handleSubmitCode = useCallback((code: string, targetRelayUrl: string) => {
-    const cleanUrl = targetRelayUrl.trim() || getSavedRelayUrl();
-    saveRelayUrl(cleanUrl);
-    setRelayUrl(cleanUrl);
-    setSettingsUrlInput(cleanUrl);
+  const handleSubmitCode = useCallback((code: string) => {
     setPairError(null);
     setWaitingApproval(true);
-
     const phoneId = getOrCreatePhoneId();
-    clientRef.current?.pairWithCode(cleanUrl, code, phoneId);
+    clientRef.current?.pairWithCode(OFFICIAL_RELAY_URL, code, phoneId);
   }, []);
-
-  const handleSaveRelayUrl = useCallback(
-    (url: string) => {
-      const clean = url.trim();
-      saveRelayUrl(clean);
-      const effective = getSavedRelayUrl();
-      setRelayUrl(effective);
-      setSettingsUrlInput(effective);
-
-      if (pairing) {
-        const updated: PairingData = { ...pairing, relayUrl: effective };
-        savePairingData(updated);
-        setPairing(updated);
-        clientRef.current?.connectWithPairing(updated);
-        showToast("Servidor atualizado. Reconectando...");
-      }
-    },
-    [pairing, showToast]
-  );
 
   const handleUnpair = useCallback(() => {
     clientRef.current?.unpair();
@@ -223,7 +237,7 @@ function ControleContent() {
 
   if (!hydrated) {
     return (
-      <div className="flex min-h-[100dvh] items-center justify-center bg-remote-bg text-zinc-500 text-sm">
+      <div className="flex h-[100dvh] items-center justify-center bg-remote-bg text-zinc-500 text-xs">
         Carregando controle...
       </div>
     );
@@ -236,9 +250,8 @@ function ControleContent() {
         status={status}
         waitingApproval={waitingApproval}
         errorMessage={pairError}
-        relayUrl={relayUrl}
+        relayUrl={OFFICIAL_RELAY_URL}
         onSubmitCode={handleSubmitCode}
-        onSaveRelayUrl={handleSaveRelayUrl}
       />
     );
   }
@@ -246,7 +259,7 @@ function ControleContent() {
   const controlsDisabled = status !== "CONNECTED";
 
   return (
-    <main className="mx-auto flex min-h-[100dvh] w-full max-w-md flex-col justify-between gap-3.5 bg-remote-bg px-4 py-3.5 pb-6">
+    <main className="mx-auto flex h-[100dvh] max-h-[100dvh] w-full max-w-md flex-col justify-between gap-2 overflow-hidden bg-remote-bg px-3.5 pt-[max(0.65rem,env(safe-area-inset-top))] pb-[max(0.65rem,env(safe-area-inset-bottom))]">
       {/* Top Status Bar */}
       <StatusBar
         status={status}
@@ -257,10 +270,7 @@ function ControleContent() {
         audioOutputs={tvState.audioOutputs}
         shutdownTimerMinutes={tvState.shutdownTimerMinutes}
         onUnpair={handleUnpair}
-        onOpenSettings={() => {
-          setSettingsUrlInput(relayUrl);
-          setSettingsOpen(true);
-        }}
+        onOpenSettings={() => setSettingsOpen(true)}
         onShutdownPc={(seconds, label) => {
           sendAction("SHUTDOWN_PC", { seconds, label });
           showToast(
@@ -292,57 +302,95 @@ function ControleContent() {
           sendAction("SHOW_WINDOW");
           showToast("Abrindo SmartTV no PC...");
         }}
+        onExitApp={() => sendAction("EXIT_APP")}
       />
 
       {/* Toast Feedback */}
       {toast && (
-        <div className="fixed left-1/2 top-20 z-40 -translate-x-1/2 rounded-full bg-zinc-900/95 border border-zinc-700 px-4 py-1.5 text-xs font-medium text-zinc-100 shadow-xl backdrop-blur">
+        <div className="fixed left-1/2 top-16 z-40 -translate-x-1/2 whitespace-nowrap rounded-full bg-zinc-900/95 border border-zinc-700 px-3.5 py-1.5 text-xs font-medium text-zinc-100 shadow-xl backdrop-blur">
           {toast}
         </div>
       )}
 
-      {/* Center D-Pad */}
-      <DPad onAction={sendAction} disabled={controlsDisabled} />
-
-      {/* Media & Volume Controls */}
-      <MediaControls
-        onAction={sendAction}
-        muted={tvState.muted}
-        disabled={controlsDisabled}
-      />
-
-      {/* Drawer Triggers: Teclado & Touchpad/PC Lock */}
-      <div className="grid grid-cols-2 gap-2.5 select-none">
+      {/* Navigation Row: Voltar | Início | Menu (above D-Pad) */}
+      <div className="grid grid-cols-3 gap-1.5 shrink-0 select-none">
         <button
           type="button"
           disabled={controlsDisabled}
-          onClick={() => setKeyboardOpen(true)}
-          className="flex h-11 items-center justify-center gap-2 rounded-2xl bg-remote-surface border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 disabled:opacity-40 transition"
+          onClick={() => sendAction("BACK")}
+          className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-remote-surface border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 disabled:opacity-40 transition"
         >
-          <Keyboard className="h-4 w-4 text-blue-400" />
-          <span>Teclado</span>
+          <ArrowLeft className="h-3.5 w-3.5 text-zinc-300" />
+          <span>Voltar</span>
         </button>
         <button
           type="button"
           disabled={controlsDisabled}
-          onClick={() => setTouchpadOpen(true)}
-          className={`flex h-11 items-center justify-center gap-2 rounded-2xl border text-xs font-medium shadow-tactile active:scale-95 disabled:opacity-40 transition ${
-            tvState.inputLocked
-              ? "bg-amber-500/15 border-amber-500/40 text-amber-200"
-              : "bg-remote-surface border-remote-border text-zinc-200"
-          }`}
+          onClick={() => setConfirmHomeOpen(true)}
+          className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-remote-surface border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 disabled:opacity-40 transition"
         >
-          <MousePointer2 className="h-4 w-4 text-blue-400" />
-          <span>{tvState.inputLocked ? "Touchpad (PC Travado)" : "Touchpad & PC"}</span>
+          <Home className="h-3.5 w-3.5 text-zinc-300" />
+          <span>Início</span>
+        </button>
+        <button
+          type="button"
+          disabled={controlsDisabled}
+          onClick={() => sendAction("MENU")}
+          className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-remote-surface border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 disabled:opacity-40 transition"
+        >
+          <Menu className="h-3.5 w-3.5 text-zinc-300" />
+          <span>Menu</span>
         </button>
       </div>
 
-      {/* 5 Stream Shortcuts */}
-      <StreamShortcuts
-        activeStream={tvState.activeStream}
-        onOpenStream={handleOpenStream}
-        disabled={controlsDisabled}
-      />
+      {/* Center D-Pad (flex-1 so it adapts smoothly to every phone height) */}
+      <DPad onAction={sendAction} disabled={controlsDisabled} />
+
+      {/* Bottom Controls Stack (Fixed, aligned, no scroll needed) */}
+      <div className="shrink-0 space-y-2">
+        {/* Media, Volume & Utility Controls */}
+        <MediaControls
+          onAction={sendAction}
+          muted={tvState.muted}
+          playerActive={!!tvState.playerActive}
+          disabled={controlsDisabled}
+        />
+
+        {/* Drawer Triggers: Teclado & Touchpad/PC Lock */}
+        <div className="grid grid-cols-2 gap-1.5 select-none">
+          <button
+            type="button"
+            disabled={controlsDisabled}
+            onClick={() => setKeyboardOpen(true)}
+            className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-remote-surface border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 disabled:opacity-40 transition"
+          >
+            <Keyboard className="h-3.5 w-3.5 text-blue-400" />
+            <span>Teclado</span>
+          </button>
+          <button
+            type="button"
+            disabled={controlsDisabled}
+            onClick={() => setTouchpadOpen(true)}
+            className={`flex h-9 items-center justify-center gap-1.5 rounded-xl border text-xs font-medium shadow-tactile active:scale-95 disabled:opacity-40 transition ${
+              tvState.inputLocked
+                ? "bg-amber-500/15 border-amber-500/40 text-amber-200"
+                : "bg-remote-surface border-remote-border text-zinc-200"
+            }`}
+          >
+            <MousePointer2 className="h-3.5 w-3.5 text-blue-400" />
+            <span className="truncate">
+              {tvState.inputLocked ? "Touchpad (Travado)" : "Touchpad & PC"}
+            </span>
+          </button>
+        </div>
+
+        {/* 6 Stream Shortcuts */}
+        <StreamShortcuts
+          activeStream={tvState.activeStream}
+          onOpenStream={handleOpenStream}
+          disabled={controlsDisabled}
+        />
+      </div>
 
       {/* Keyboard Drawer */}
       <RemoteKeyboard
@@ -363,56 +411,105 @@ function ControleContent() {
         onToggleInputLock={() => sendAction("TOGGLE_INPUT_LOCK")}
       />
 
-      {/* Discreet Server Settings Modal */}
-      {settingsOpen && (
+      {/* Confirmation modal for HOME */}
+      {confirmHomeOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-5 backdrop-blur-sm"
-          onClick={() => setSettingsOpen(false)}
+          onClick={() => setConfirmHomeOpen(false)}
         >
           <div
-            className="w-full max-w-sm rounded-2xl bg-remote-surface border border-remote-border p-5 shadow-2xl"
+            className="w-full max-w-xs rounded-2xl bg-remote-surface border border-remote-border p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-white">
-                Configurações do Servidor
+            <div className="flex items-center gap-2 text-blue-300">
+              <Home className="h-5 w-5" />
+              <h3 className="text-base font-semibold text-white">
+                Voltar para o Início?
               </h3>
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(false)}
-                className="flex h-7 w-7 items-center justify-center rounded-full bg-remote-elevated text-zinc-400 hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
             </div>
-            <label className="block text-xs text-zinc-400 mb-1.5">
-              URL do Relay WebSocket
-            </label>
-            <input
-              type="url"
-              value={settingsUrlInput}
-              onChange={(e) => setSettingsUrlInput(e.target.value)}
-              placeholder="wss://seu-relay.onrender.com"
-              className="w-full rounded-xl bg-remote-bg border border-remote-border px-3 py-2.5 text-xs text-zinc-100 focus:border-blue-500 focus:outline-none"
-            />
-            <div className="mt-4 flex justify-end gap-2">
+            <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+              Isso fechará o streaming atual na TV e voltará para a tela inicial.
+            </p>
+            <div className="mt-4 grid grid-cols-2 gap-2.5">
               <button
                 type="button"
-                onClick={() => setSettingsOpen(false)}
-                className="rounded-xl bg-remote-elevated px-3.5 py-2 text-xs font-medium text-zinc-300"
+                onClick={() => setConfirmHomeOpen(false)}
+                className="rounded-xl bg-remote-elevated border border-remote-border py-2.5 text-xs font-medium text-zinc-200 active:scale-95 transition"
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  handleSaveRelayUrl(settingsUrlInput);
-                  setSettingsOpen(false);
+                  sendAction("HOME");
+                  setConfirmHomeOpen(false);
                 }}
-                className="flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-500"
+                className="rounded-xl bg-blue-600 py-2.5 text-xs font-semibold text-white hover:bg-blue-500 active:scale-95 transition"
               >
-                <Check className="h-3.5 w-3.5" />
-                <span>Salvar</span>
+                Ir para Início
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Locked Server Settings Modal */}
+      {settingsOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-5 backdrop-blur-sm"
+          onClick={() => setSettingsOpen(false)}
+        >
+          <div
+            className="w-full max-w-xs rounded-2xl bg-remote-surface border border-remote-border p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-blue-400" />
+                <h3 className="text-sm font-semibold text-white">
+                  Configurações do Servidor
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                aria-label="Fechar"
+                className="flex h-7 w-7 items-center justify-center rounded-full bg-remote-elevated text-zinc-400 hover:text-white active:scale-95 transition"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <label className="mb-1.5 flex items-center justify-between text-xs text-zinc-400">
+              <span>URL do Relay WebSocket</span>
+              <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                <Lock className="h-2.5 w-2.5" />
+                Bloqueado
+              </span>
+            </label>
+            <div className="relative">
+              <input
+                type="url"
+                value={OFFICIAL_RELAY_URL}
+                readOnly
+                disabled
+                className="w-full cursor-not-allowed rounded-xl bg-remote-bg/80 border border-remote-border px-3 py-2.5 pr-9 text-xs text-zinc-400 opacity-85"
+              />
+              <Lock className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+            </div>
+
+            <p className="mt-2.5 text-[11px] leading-relaxed text-zinc-400">
+              O endereço do servidor oficial é fixo e bloqueado para evitar
+              falhas de conexão.
+            </p>
+
+            <div className="mt-4 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                className="w-full rounded-xl bg-remote-elevated border border-remote-border py-2 text-xs font-medium text-zinc-200 hover:bg-zinc-800 active:scale-95 transition"
+              >
+                Fechar
               </button>
             </div>
           </div>
@@ -426,7 +523,7 @@ export default function ControlePage() {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-[100dvh] items-center justify-center bg-remote-bg text-zinc-500 text-sm">
+        <div className="flex h-[100dvh] items-center justify-center bg-remote-bg text-zinc-500 text-xs">
           Carregando controle...
         </div>
       }

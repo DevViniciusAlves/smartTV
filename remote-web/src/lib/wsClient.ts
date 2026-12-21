@@ -22,7 +22,7 @@ export interface WsClientCallbacks {
   onError: (message: string) => void;
 }
 
-const BACKOFF_MS = [200, 600, 1500, 3000];
+const BACKOFF_MS = [100, 300, 800, 1500];
 const WAKING_THRESHOLD_MS = 3500;
 
 export class RemoteWsClient {
@@ -61,12 +61,12 @@ export class RemoteWsClient {
         // page was hidden for a while or no frame arrived recently.
         const socketStale =
           this.ws?.readyState === WebSocket.OPEN &&
-          Date.now() - this.lastMessageAt > 20000;
+          Date.now() - this.lastMessageAt > 35000;
 
         if (
           !this.ws ||
           this.ws.readyState !== WebSocket.OPEN ||
-          hiddenForMs > 8000 ||
+          hiddenForMs > 25000 ||
           socketStale
         ) {
           if (this.reconnectTimer) {

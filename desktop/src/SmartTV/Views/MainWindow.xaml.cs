@@ -27,12 +27,15 @@ public partial class MainWindow : Window
 
     private readonly HudOverlayWindow _hud;
     private readonly DispatcherTimer _clockTimer;
+    private readonly DispatcherTimer _playerStateTimer;
     private readonly List<Button> _streamButtons = new();
 
     private StreamProfile? _activeStream;
     private string _currentView = "home";
     private UpdateInfo? _pendingUpdate;
+    private string? _pendingRemovePhoneId;
     private bool _isShuttingDown;
+    private bool _isApplyingUpdate;
     private bool _playerActive;
 
     public MainWindow(
@@ -58,6 +61,9 @@ public partial class MainWindow : Window
 
         _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _clockTimer.Tick += (_, _) => ClockText.Text = DateTime.Now.ToString("HH:mm");
+
+        _playerStateTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+        _playerStateTimer.Tick += async (_, _) => await PollPlayerActiveStateAsync();
 
         Loaded += MainWindow_Loaded;
         Closing += MainWindow_Closing;
@@ -119,24 +125,84 @@ public partial class MainWindow : Window
             }
         });
 
-        // Verifica??o autom?tica de atualiza??o no startup (best-effort, n?o bloqueia a UI)
-        _ = Task.Run(async () =>
+        // Verificação automática de atualização é gerenciada pelo loop do App.xaml.cs
+    }
+
+    private async Task PollPlayerActiveStateAsync()
+    {
+        if (_currentView != "stream")
         {
-            try
+            if (_playerActive)
             {
-                await Task.Delay(2500);
-                await Dispatcher.InvokeAsync(() => RunCheckUpdatesAsync(userInitiated: false));
+                _playerActive = false;
+                _ = _relayClient.SendStatePatchAsync(new { playerActive = false });
             }
-            catch
+            return;
+        }
+
+        bool active = await WebViewHost.IsPlayerActiveAsyncSafe();
+        if (active != _playerActive)
+        {
+            _playerActive = active;
+            _ = _relayClient.SendStatePatchAsync(new { playerActive = active });
+        }
+    }
+
+    internal async Task HandleAutomaticUpdateAsync(UpdateInfo update)
+    {
+        if (_isApplyingUpdate || _isShuttingDown) return;
+
+        _pendingUpdate = update;
+        UpdateStatusText.Text = $"Nova versão disponível: v{update.Version}!\n{update.EffectiveReleaseNotes}";
+        BtnApplyUpdate.Visibility = Visibility.Visible;
+
+        // If user is currently watching a video, do not interrupt playback; notify gently instead.
+        if (_currentView == "stream" && _playerActive)
+        {
+            _hud.ShowToast($"Atualização v{update.Version} disponível. Volte ao Início para atualizar automaticamente.", "info");
+            return;
+        }
+
+        // Auto-download and apply update seamlessly!
+        _isApplyingUpdate = true;
+        try
+        {
+            _hud.ShowToast($"Atualizando SmartTV para v{update.Version}...", "info");
+            _hud.ShowTransition($"Atualizando para v{update.Version}...", "Baixando nova versão...");
+
+            var progress = new Progress<UpdateProgress>(p =>
             {
-                // Nunca bloquear inicializa??o por falha de update
+                Dispatcher.Invoke(() =>
+                {
+                    UpdateStatusText.Text = p.StatusMessage;
+                    UpdateProgressBar.Value = p.Percentage;
+                    UpdateProgressPercentText.Text = $"{p.Percentage:0}%";
+                });
+            });
+
+            bool applied = await _updateService.DownloadAndApplyUpdateAsync(update, progress);
+            if (applied)
+            {
+                _hud.ShowTransition($"SmartTV v{update.Version} pronto!", "Reiniciando aplicativo...");
+                await Task.Delay(500);
+                Application.Current.Shutdown(0);
             }
-        });
+        }
+        catch (Exception ex)
+        {
+            _hud.HideTransition();
+            _hud.ShowToast($"Falha na atualização automática: {ex.Message}", "error");
+        }
+        finally
+        {
+            _isApplyingUpdate = false;
+        }
     }
 
     private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         _clockTimer.Stop();
+        _playerStateTimer.Stop();
         _inputLockService.Unlock("Encerrando aplicativo");
         try { _hud.Close(); } catch { }
         try { WebViewHost.Dispose(); } catch { }
@@ -419,7 +485,7 @@ public partial class MainWindow : Window
 
         _relayClient.PairedDevicesChanged += devices => Dispatcher.Invoke(() =>
         {
-            PairedDevicesList.ItemsSource = devices;
+            RefreshPairedDevicesUI(devices);
             if (devices.Count > 0 && _storage.Settings.AutoLockInputOnRemote && !_inputLockService.IsLocked)
             {
                 _inputLockService.Lock("Modo Controle Ativo — Mouse e teclado desativados");
@@ -568,6 +634,8 @@ public partial class MainWindow : Window
         try
         {
             await WebViewHost.OpenStreamAsync(profile);
+            _playerActive = false;
+            _playerStateTimer.Start();
             _ = _relayClient.SendStateAsync(BuildStateSnapshot());
 
             // Ensure transition overlay hides even if page takes a moment
@@ -596,12 +664,19 @@ public partial class MainWindow : Window
         _hud.ShowTransition("Voltando para o Início...", "SmartTV");
         WebViewHost.NavigateBlank();
 
+        _playerStateTimer.Stop();
+        _playerActive = false;
         _activeStream = null;
         _currentView = "home";
         StreamingView.Visibility = Visibility.Collapsed;
         HomeShellView.Visibility = Visibility.Visible;
 
         _ = _relayClient.SendStateAsync(BuildStateSnapshot());
+
+        if (_pendingUpdate != null && !_isApplyingUpdate)
+        {
+            _ = HandleAutomaticUpdateAsync(_pendingUpdate);
+        }
 
         await Task.Delay(350);
         _hud.HideTransition();
@@ -828,6 +903,10 @@ public partial class MainWindow : Window
             {
                 _ = _relayClient.SendFeedbackAsync("error", "O botão OK não ativou o item em foco");
             }
+            else if (!handled && action == "OPEN_EPISODES")
+            {
+                _ = _relayClient.SendFeedbackAsync("info", "Lista de episódios não disponível neste conteúdo.");
+            }
         }
         else
         {
@@ -947,6 +1026,7 @@ public partial class MainWindow : Window
 
     private bool IsAnyModalOpen() =>
         ConnectionModal.Visibility == Visibility.Visible ||
+        RemoveDeviceConfirmModal.Visibility == Visibility.Visible ||
         UpdatesModal.Visibility == Visibility.Visible ||
         SettingsModal.Visibility == Visibility.Visible ||
         ExitModal.Visibility == Visibility.Visible;
@@ -954,9 +1034,59 @@ public partial class MainWindow : Window
     private void CloseAllModals()
     {
         ConnectionModal.Visibility = Visibility.Collapsed;
+        RemoveDeviceConfirmModal.Visibility = Visibility.Collapsed;
         UpdatesModal.Visibility = Visibility.Collapsed;
         SettingsModal.Visibility = Visibility.Collapsed;
         ExitModal.Visibility = Visibility.Collapsed;
+    }
+
+    private void RefreshPairedDevicesUI(IReadOnlyList<PairedDevice>? devices = null)
+    {
+        var list = devices ?? _storage.GetPairedDevices();
+        PairedDevicesList.ItemsSource = null;
+        PairedDevicesList.ItemsSource = list;
+        PairedCountText.Text = $"{list.Count} / {LocalStorageService.MaxPairedDevices} aparelhos";
+        NoPairedDevicesText.Visibility = list.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void BtnRemovePairedDevice_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string phoneId || string.IsNullOrWhiteSpace(phoneId))
+            return;
+
+        var device = _storage.GetPairedDevices().FirstOrDefault(d => d.PhoneId == phoneId);
+        _pendingRemovePhoneId = phoneId;
+        string displayName = device?.DeviceName ?? "este aparelho";
+        RemoveDeviceConfirmText.Text = $"Deseja realmente remover \"{displayName}\"? Ele será desconectado imediatamente e precisará parear novamente.";
+        RemoveDeviceConfirmModal.Visibility = Visibility.Visible;
+    }
+
+    private void BtnCancelRemoveDevice_Click(object sender, RoutedEventArgs e)
+    {
+        _pendingRemovePhoneId = null;
+        RemoveDeviceConfirmModal.Visibility = Visibility.Collapsed;
+    }
+
+    private async void BtnConfirmRemoveDevice_Click(object sender, RoutedEventArgs e)
+    {
+        var phoneId = _pendingRemovePhoneId;
+        _pendingRemovePhoneId = null;
+        RemoveDeviceConfirmModal.Visibility = Visibility.Collapsed;
+
+        if (string.IsNullOrWhiteSpace(phoneId))
+            return;
+
+        var device = _storage.GetPairedDevices().FirstOrDefault(d => d.PhoneId == phoneId);
+        if (_storage.RemovePairedDevice(phoneId))
+        {
+            RefreshPairedDevicesUI();
+            try
+            {
+                await _relayClient.RevokePhoneAsync(phoneId);
+            }
+            catch { }
+            _hud.ShowToast($"Aparelho removido: {device?.DeviceName ?? phoneId}", "info");
+        }
     }
 
     private string _currentPairCode = string.Empty;
@@ -1012,7 +1142,7 @@ public partial class MainWindow : Window
     private void OpenConnectionModal()
     {
         CloseAllModals();
-        PairedDevicesList.ItemsSource = _storage.GetPairedDevices();
+        RefreshPairedDevicesUI();
 
         var saved = _storage.Settings.SavedPairCode;
         if (string.IsNullOrWhiteSpace(saved))
@@ -1097,32 +1227,32 @@ public partial class MainWindow : Window
         BtnApplyUpdate.Visibility = Visibility.Collapsed;
         UpdateProgressBar.Visibility = Visibility.Collapsed;
         UpdateProgressPercentText.Visibility = Visibility.Collapsed;
-        UpdateStatusText.Text = "Verificando atualiza??es...";
+        UpdateStatusText.Text = "Verificando atualizações...";
 
         try
         {
             _pendingUpdate = await _updateService.CheckForUpdatesAsync();
             if (_pendingUpdate != null)
             {
-                UpdateStatusText.Text = $"Nova vers?o dispon?vel: v{_pendingUpdate.Version}!\n{_pendingUpdate.ReleaseNotes}";
+                UpdateStatusText.Text = $"Nova versão disponível: v{_pendingUpdate.Version}!\n{_pendingUpdate.EffectiveReleaseNotes}";
                 BtnApplyUpdate.Visibility = Visibility.Visible;
-                _hud.ShowToast($"Atualiza??o dispon?vel: v{_pendingUpdate.Version}. Abra Atualiza??es para instalar.", "info");
+                _hud.ShowToast($"Atualização disponível: v{_pendingUpdate.Version}!", "info");
             }
             else
             {
-                UpdateStatusText.Text = $"Voc? j? est? na vers?o mais recente (v{UpdateService.CurrentVersionString}).";
+                UpdateStatusText.Text = $"Você já está na versão mais recente (v{UpdateService.CurrentVersionString}).";
                 if (userInitiated)
                 {
-                    _hud.ShowToast("Nenhuma atualiza??o encontrada.", "info");
+                    _hud.ShowToast("Você já está na versão mais recente.", "info");
                 }
             }
         }
         catch (Exception ex)
         {
-            UpdateStatusText.Text = $"N?o foi poss?vel verificar atualiza??es: {ex.Message}";
+            UpdateStatusText.Text = $"Não foi possível verificar atualizações: {ex.Message}";
             if (userInitiated)
             {
-                _hud.ShowToast($"Falha ao verificar atualiza??o: {ex.Message}", "error");
+                _hud.ShowToast($"Falha ao verificar atualização: {ex.Message}", "error");
             }
         }
         finally

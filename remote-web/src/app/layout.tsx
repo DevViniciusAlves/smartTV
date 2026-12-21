@@ -21,6 +21,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   userScalable: false,
+  viewportFit: "cover",
   themeColor: "#09090b",
 };
 
@@ -31,7 +32,15 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="pt-BR" className="dark">
-      <body className="min-h-[100dvh] bg-remote-bg text-zinc-100 antialiased">
+      <head>
+        <link rel="dns-prefetch" href="https://smarttv-t25i.onrender.com" />
+        <link
+          rel="preconnect"
+          href="https://smarttv-t25i.onrender.com"
+          crossOrigin="anonymous"
+        />
+      </head>
+      <body className="h-[100dvh] overflow-hidden bg-remote-bg text-zinc-100 antialiased">
         {children}
       </body>
     </html>

@@ -163,6 +163,16 @@ public sealed class RemoteRelayClient : IAsyncDisposable, IDisposable
         }, ct);
     }
 
+    public Task RevokePhoneAsync(string phoneId, CancellationToken ct = default)
+    {
+        return SendJsonAsync(new
+        {
+            type = "REVOKE_PHONE",
+            tvId = _storage.TvId,
+            phoneId
+        }, ct);
+    }
+
     private async Task RunConnectionLoopAsync(CancellationToken ct)
     {
         var attempt = 0;
@@ -305,6 +315,19 @@ public sealed class RemoteRelayClient : IAsyncDisposable, IDisposable
                     var deviceName = GetString(root, "deviceName") ?? "Celular";
                     if (string.IsNullOrWhiteSpace(phoneId))
                         return;
+
+                    if (!_storage.CanAddPairedDevice(phoneId))
+                    {
+                        await SendJsonAsync(new
+                        {
+                            type = "PAIR_REJECTED",
+                            tvId = _storage.TvId,
+                            phoneId,
+                            reason = $"Limite máximo de {LocalStorageService.MaxPairedDevices} aparelhos atingido. Remova um aparelho na TV para conectar outro."
+                        }, ct).ConfigureAwait(false);
+                        FeedbackRaised?.Invoke("warning", $"Limite de {LocalStorageService.MaxPairedDevices} controles atingido. Remova um aparelho em Conexão.");
+                        return;
+                    }
 
                     var approved = PairApprovalHandler?.Invoke(phoneId, deviceName) ?? true;
                     if (approved)

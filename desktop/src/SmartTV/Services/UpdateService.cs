@@ -29,6 +29,13 @@ public sealed class UpdateInfo
     [JsonPropertyName("releaseNotes")]
     public string ReleaseNotes { get; set; } = string.Empty;
 
+    [JsonPropertyName("notes")]
+    public string Notes { get; set; } = string.Empty;
+
+    [JsonIgnore]
+    public string EffectiveReleaseNotes =>
+        !string.IsNullOrWhiteSpace(ReleaseNotes) ? ReleaseNotes : Notes;
+
     [JsonPropertyName("publishedAt")]
     public string PublishedAt { get; set; } = string.Empty;
 }
@@ -50,6 +57,9 @@ public sealed class UpdateService : IDisposable
 {
     public const string DefaultLatestJsonUrl =
         "https://github.com/DevViniciusAlves/smartTV/releases/latest/download/latest.json";
+
+    public const string GitHubLatestReleaseApiUrl =
+        "https://api.github.com/repos/DevViniciusAlves/smartTV/releases/latest";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -83,16 +93,56 @@ public sealed class UpdateService : IDisposable
     }
 
     /// <summary>
-    /// Checks latest.json and returns UpdateInfo if a newer version is available; otherwise null.
-    /// Throws when the manifest cannot be fetched or is invalid, so callers can distinguish
-    /// "no update" from "check failed".
+    /// Checks latest.json (and falls back to GitHub Releases API if needed) and returns
+    /// UpdateInfo if a newer version is available; otherwise null.
+    /// Throws when neither source can be fetched or parsed.
     /// </summary>
     public async Task<UpdateInfo?> CheckForUpdatesAsync(CancellationToken ct = default)
     {
+        UpdateInfo? info = null;
+        Exception? primaryError = null;
+
+        try
+        {
+            info = await FetchFromManifestUrlAsync(_manifestUrl, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            primaryError = ex;
+        }
+
+        // If primary manifest failed OR returned same/older version, double-check GitHub API
+        // to bypass any stale CDN redirect on releases/latest/download/latest.json.
+        if (info is null || !IsRemoteNewer(info.Version))
+        {
+            try
+            {
+                var apiInfo = await FetchFromGitHubApiAsync(ct).ConfigureAwait(false);
+                if (apiInfo is not null && (info is null || IsVersionGreater(apiInfo.Version, info.Version)))
+                {
+                    info = apiInfo;
+                }
+            }
+            catch
+            {
+                // Ignore API rate-limit or transient errors if primary succeeded
+            }
+        }
+
+        if (info is null)
+        {
+            throw primaryError ?? new InvalidOperationException("Não foi possível consultar atualizações.");
+        }
+
+        return IsRemoteNewer(info.Version) ? info : null;
+    }
+
+    private async Task<UpdateInfo> FetchFromManifestUrlAsync(string manifestUrl, CancellationToken ct)
+    {
         var cacheBuster = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        var url = _manifestUrl.Contains('?')
-            ? $"{_manifestUrl}&t={cacheBuster}"
-            : $"{_manifestUrl}?t={cacheBuster}";
+        var url = manifestUrl.Contains('?')
+            ? $"{manifestUrl}&t={cacheBuster}"
+            : $"{manifestUrl}?t={cacheBuster}";
 
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true, NoStore = true };
@@ -118,15 +168,95 @@ public sealed class UpdateService : IDisposable
         if (info is null || string.IsNullOrWhiteSpace(info.Version) || string.IsNullOrWhiteSpace(info.DownloadUrl))
             throw new InvalidOperationException("Manifesto de atualização incompleto (versão/download ausentes).");
 
-        var normalizedRemote = info.Version.Trim().TrimStart('v', 'V');
-        if (!Version.TryParse(normalizedRemote, out var remoteVersion))
+        if (!TryParseNormalizedVersion(info.Version, out _))
             throw new InvalidOperationException($"Versão de atualização inválida: '{info.Version}'.");
 
+        return info;
+    }
+
+    private async Task<UpdateInfo?> FetchFromGitHubApiAsync(CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, GitHubLatestReleaseApiUrl);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+        request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true, NoStore = true };
+
+        using var response = await _httpClient.SendAsync(request, ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+            return null;
+
+        var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+
+        var tagName = root.TryGetProperty("tag_name", out var tagProp) ? tagProp.GetString() : null;
+        if (string.IsNullOrWhiteSpace(tagName) || !TryParseNormalizedVersion(tagName, out _))
+            return null;
+
+        string? exeUrl = null;
+        string? latestJsonUrl = null;
+        if (root.TryGetProperty("assets", out var assetsProp) && assetsProp.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var asset in assetsProp.EnumerateArray())
+            {
+                var name = asset.TryGetProperty("name", out var n) ? n.GetString() : null;
+                var dl = asset.TryGetProperty("browser_download_url", out var u) ? u.GetString() : null;
+                if (string.Equals(name, "latest.json", StringComparison.OrdinalIgnoreCase))
+                    latestJsonUrl = dl;
+                else if (string.Equals(name, "SmartTV.exe", StringComparison.OrdinalIgnoreCase))
+                    exeUrl = dl;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(latestJsonUrl))
+        {
+            try
+            {
+                return await FetchFromManifestUrlAsync(latestJsonUrl, ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Fall back to direct SmartTV.exe asset from release metadata
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(exeUrl))
+            return null;
+
+        return new UpdateInfo
+        {
+            Version = tagName.Trim().TrimStart('v', 'V'),
+            DownloadUrl = exeUrl,
+            ReleaseNotes = root.TryGetProperty("body", out var bodyProp) ? (bodyProp.GetString() ?? string.Empty) : string.Empty,
+            PublishedAt = root.TryGetProperty("published_at", out var pubProp) ? (pubProp.GetString() ?? string.Empty) : string.Empty
+        };
+    }
+
+    private static bool TryParseNormalizedVersion(string raw, out Version normalized)
+    {
+        normalized = new Version(0, 0, 0);
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        var clean = raw.Trim().TrimStart('v', 'V');
+        var dashIdx = clean.IndexOf('-');
+        if (dashIdx >= 0) clean = clean[..dashIdx];
+        if (!Version.TryParse(clean, out var parsed)) return false;
+        normalized = new Version(parsed.Major, parsed.Minor, Math.Max(0, parsed.Build));
+        return true;
+    }
+
+    private static bool IsRemoteNewer(string remoteVersionStr)
+    {
+        if (!TryParseNormalizedVersion(remoteVersionStr, out var remoteNormalized))
+            return false;
         var local = CurrentVersion;
         var localNormalized = new Version(local.Major, local.Minor, Math.Max(0, local.Build));
-        var remoteNormalized = new Version(remoteVersion.Major, remoteVersion.Minor, Math.Max(0, remoteVersion.Build));
+        return remoteNormalized > localNormalized;
+    }
 
-        return remoteNormalized > localNormalized ? info : null;
+    private static bool IsVersionGreater(string a, string b)
+    {
+        if (!TryParseNormalizedVersion(a, out var va)) return false;
+        if (!TryParseNormalizedVersion(b, out var vb)) return true;
+        return va > vb;
     }
 
     /// <summary>
@@ -137,7 +267,8 @@ public sealed class UpdateService : IDisposable
     public async Task<bool> DownloadAndApplyUpdateAsync(
         UpdateInfo update,
         IProgress<UpdateProgress>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? extraLaunchArgs = null)
     {
         if (update is null)
             throw new ArgumentNullException(nameof(update));
@@ -208,10 +339,13 @@ public sealed class UpdateService : IDisposable
             }
 
             var currentPid = Environment.ProcessId;
+            var launchArgs = string.IsNullOrWhiteSpace(extraLaunchArgs)
+                ? $"--updated --wait-pid={currentPid}"
+                : $"--updated {extraLaunchArgs.Trim()} --wait-pid={currentPid}";
             Process.Start(new ProcessStartInfo
             {
                 FileName = currentExePath,
-                Arguments = $"--updated --wait-pid={currentPid}",
+                Arguments = launchArgs,
                 UseShellExecute = true
             });
 

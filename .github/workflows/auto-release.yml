@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'desktop/**'
+      - '.github/workflows/auto-release.yml'
   workflow_dispatch:
 
 permissions:
@@ -122,13 +123,14 @@ jobs:
           $downloadUrl = "https://github.com/DevViniciusAlves/smartTV/releases/download/$nextTag/SmartTV.exe"
 
           $manifestObj = [ordered]@{
-            version     = $nextVersion
-            tag         = $nextTag
-            assetName   = "SmartTV.exe"
-            downloadUrl = $downloadUrl
-            sha256      = $sha256
-            publishedAt = $publishedAt
-            notes       = $notes
+            version      = $nextVersion
+            tag          = $nextTag
+            assetName    = "SmartTV.exe"
+            downloadUrl  = $downloadUrl
+            sha256       = $sha256
+            publishedAt  = $publishedAt
+            releaseNotes = $notes
+            notes        = $notes
           }
 
           $json = $manifestObj | ConvertTo-Json -Depth 4

@@ -9,6 +9,8 @@ interface Room {
   tvName: string;
   tvSocket: WebSocket | null;
   phones: Map<string, WebSocket>; // authenticated phoneId -> ws
+  approvedTokens: Map<string, string>; // phoneId -> last verified pairToken (for instant reconnect)
+  lastState: Record<string, unknown> | null;
 }
 
 interface PairCodeEntry {
@@ -92,6 +94,9 @@ export class RoomManager {
         break;
       case "TV_OFFLINE":
         this.handleTvOfflineMsg(msg);
+        break;
+      case "REVOKE_PHONE":
+        this.handleRevokePhone(msg);
         break;
 
       // Phone -> Relay
@@ -209,6 +214,8 @@ export class RoomManager {
         tvName,
         tvSocket: ws,
         phones: new Map(),
+        approvedTokens: new Map(),
+        lastState: null,
       };
       this.rooms.set(tvId, room);
     }
@@ -278,6 +285,12 @@ export class RoomManager {
 
     this.pendingPhones.delete(pendingKey);
     room.phones.set(phoneId, pending.ws);
+    if (pairToken) {
+      room.approvedTokens.set(phoneId, pairToken);
+    }
+    if (state && typeof state === "object") {
+      room.lastState = { ...(room.lastState || {}), ...(state as Record<string, unknown>) };
+    }
     this.socketMeta.set(pending.ws, { role: "phone", tvId, phoneId });
 
     const tvName =
@@ -319,9 +332,18 @@ export class RoomManager {
     if (!tvId || !phoneId) return;
 
     const room = this.rooms.get(tvId);
+    if (!room) return;
+
+    if (state && typeof state === "object") {
+      room.lastState = { ...(room.lastState || {}), ...(state as Record<string, unknown>) };
+    }
+
     const pendingKey = `${tvId}:${phoneId}`;
     const pending = this.pendingPhones.get(pendingKey);
-    if (!room || !pending) return;
+    if (!pending) {
+      // Already fast-connected via cached token; state was already sent in CONNECTED
+      return;
+    }
 
     this.pendingPhones.delete(pendingKey);
     room.phones.set(phoneId, pending.ws);
@@ -343,6 +365,16 @@ export class RoomManager {
 
     if (!tvId || !phoneId) return;
 
+    const room = this.rooms.get(tvId);
+    if (room) {
+      room.approvedTokens.delete(phoneId);
+      const activeWs = room.phones.get(phoneId);
+      if (activeWs) {
+        room.phones.delete(phoneId);
+        this.send(activeWs, { type: "AUTH_FAILED", reason });
+      }
+    }
+
     const pendingKey = `${tvId}:${phoneId}`;
     const pending = this.pendingPhones.get(pendingKey);
     if (!pending) return;
@@ -352,6 +384,36 @@ export class RoomManager {
       type: "AUTH_FAILED",
       reason,
     });
+  }
+
+  private handleRevokePhone(msg: Record<string, unknown>): void {
+    const tvId = typeof msg.tvId === "string" ? msg.tvId.trim() : "";
+    const phoneId = typeof msg.phoneId === "string" ? msg.phoneId.trim() : "";
+    if (!tvId || !phoneId) return;
+
+    const room = this.rooms.get(tvId);
+    if (!room) return;
+
+    room.approvedTokens.delete(phoneId);
+
+    const activeWs = room.phones.get(phoneId);
+    if (activeWs) {
+      room.phones.delete(phoneId);
+      this.send(activeWs, {
+        type: "AUTH_FAILED",
+        reason: "Este aparelho foi removido da TV.",
+      });
+    }
+
+    const pendingKey = `${tvId}:${phoneId}`;
+    const pending = this.pendingPhones.get(pendingKey);
+    if (pending) {
+      this.pendingPhones.delete(pendingKey);
+      this.send(pending.ws, {
+        type: "AUTH_FAILED",
+        reason: "Este aparelho foi removido da TV.",
+      });
+    }
   }
 
   private handleTvState(msg: Record<string, unknown>): void {
@@ -369,6 +431,10 @@ export class RoomManager {
 
     const room = this.rooms.get(tvId);
     if (!room) return;
+
+    if (state && typeof state === "object") {
+      room.lastState = { ...(room.lastState || {}), ...state };
+    }
 
     this.broadcastToPhones(room, {
       type: "TV_STATE",
@@ -492,6 +558,26 @@ export class RoomManager {
       return;
     }
 
+    const cachedToken = room.approvedTokens.get(phoneId);
+    if (cachedToken && cachedToken === pairToken) {
+      room.phones.set(phoneId, ws);
+      this.socketMeta.set(ws, { role: "phone", tvId, phoneId });
+      this.send(ws, {
+        type: "CONNECTED",
+        tvId,
+        tvName: room.tvName,
+        state: room.lastState || undefined,
+      });
+
+      this.send(room.tvSocket, {
+        type: "VERIFY_PHONE",
+        phoneId,
+        pairToken,
+        deviceName,
+      });
+      return;
+    }
+
     const pendingKey = `${tvId}:${phoneId}`;
     this.pendingPhones.set(pendingKey, {
       ws,
@@ -499,6 +585,7 @@ export class RoomManager {
       phoneId,
       deviceName,
     });
+    room.approvedTokens.set(phoneId, pairToken);
     this.socketMeta.set(ws, { role: "phone", tvId, phoneId });
 
     this.send(room.tvSocket, {
@@ -611,6 +698,7 @@ export class RoomManager {
     if (room.phones.get(phoneId) === ws) {
       room.phones.delete(phoneId);
     }
+    room.approvedTokens.delete(phoneId);
     this.pendingPhones.delete(`${tvId}:${phoneId}`);
 
     if (room.tvSocket && room.tvSocket.readyState === WebSocket.OPEN) {

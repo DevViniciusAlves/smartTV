@@ -88,10 +88,68 @@ public partial class App : System.Windows.Application
         {
             // Ultra-lightweight mode: do NOT instantiate MainWindow or WebView2 until user opens SmartTV!
             TrayStartupService.TrimWorkingSet();
+            StartPeriodicAutoUpdateLoop(ct);
             return;
         }
 
         ShowOrCreateMainWindow();
+        StartPeriodicAutoUpdateLoop(ct);
+    }
+
+    private int _autoUpdateInProgress;
+
+    private void StartPeriodicAutoUpdateLoop(CancellationToken ct)
+    {
+        _ = Task.Run(async () =>
+        {
+            // Wait briefly after boot, then check immediately and every 30 minutes
+            try { await Task.Delay(TimeSpan.FromSeconds(4), ct); } catch { return; }
+
+            while (!ct.IsCancellationRequested)
+            {
+                try
+                {
+                    if (Interlocked.CompareExchange(ref _autoUpdateInProgress, 1, 0) == 0)
+                    {
+                        try
+                        {
+                            var update = await UpdateService.CheckForUpdatesAsync(ct);
+                            if (update is not null)
+                            {
+                                if (_mainWindow is null)
+                                {
+                                    // Running silently in tray/background -> auto-update silently!
+                                    bool applied = await UpdateService.DownloadAndApplyUpdateAsync(
+                                        update,
+                                        progress: null,
+                                        ct: ct,
+                                        extraLaunchArgs: "--background");
+                                    if (applied)
+                                    {
+                                        await Dispatcher.InvokeAsync(() => Shutdown(0));
+                                        return;
+                                    }
+                                }
+                                else
+                                {
+                                    await Dispatcher.InvokeAsync(() => _mainWindow?.HandleAutomaticUpdateAsync(update));
+                                }
+                            }
+                        }
+                        finally
+                        {
+                            Interlocked.Exchange(ref _autoUpdateInProgress, 0);
+                        }
+                    }
+                }
+                catch
+                {
+                    // Never crash or interrupt the user on background update check errors
+                }
+
+                try { await Task.Delay(TimeSpan.FromMinutes(30), ct); } catch { return; }
+            }
+        }, ct);
     }
 
     private TvStateSnapshot BuildStateSnapshotForRelay()
@@ -185,7 +243,7 @@ public partial class App : System.Windows.Application
                 return;
             case "EXIT_APP":
                 // Unlock input before shutting down, especially in background mode
-                _inputLockService.Unlock("Desligando o PC");
+                InputLockService.Unlock("Desligando o PC");
                 Dispatcher.BeginInvoke(() => Shutdown(0));
                 return;
             case "OPEN_STREAM":

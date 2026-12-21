@@ -18,6 +18,8 @@ namespace SmartTV.Core.Storage;
 /// </summary>
 public sealed class LocalStorageService
 {
+    public const int MaxPairedDevices = 3;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -85,16 +87,32 @@ public sealed class LocalStorageService
         }
     }
 
+    public bool CanAddPairedDevice(string phoneId)
+    {
+        if (string.IsNullOrWhiteSpace(phoneId))
+            return false;
+
+        lock (_sync)
+        {
+            if (_identity.PairedDevices.Any(d => string.Equals(d.PhoneId, phoneId.Trim(), StringComparison.Ordinal)))
+                return true;
+
+            return _identity.PairedDevices.Count < MaxPairedDevices;
+        }
+    }
+
     public PairedDevice AddOrUpdatePairedDevice(string phoneId, string? deviceName)
     {
         if (string.IsNullOrWhiteSpace(phoneId))
             throw new ArgumentException("PhoneId cannot be empty.", nameof(phoneId));
 
+        var trimmedId = phoneId.Trim();
+
         lock (_sync)
         {
             var now = DateTime.UtcNow;
             var existing = _identity.PairedDevices.FirstOrDefault(
-                d => string.Equals(d.PhoneId, phoneId, StringComparison.Ordinal));
+                d => string.Equals(d.PhoneId, trimmedId, StringComparison.Ordinal));
 
             if (existing is not null)
             {
@@ -105,9 +123,15 @@ public sealed class LocalStorageService
                 return existing;
             }
 
+            if (_identity.PairedDevices.Count >= MaxPairedDevices)
+            {
+                throw new InvalidOperationException(
+                    $"Limite máximo de {MaxPairedDevices} aparelhos conectados atingido.");
+            }
+
             var created = new PairedDevice
             {
-                PhoneId = phoneId.Trim(),
+                PhoneId = trimmedId,
                 DeviceName = string.IsNullOrWhiteSpace(deviceName) ? "Celular" : deviceName.Trim(),
                 PairedAtUtc = now,
                 LastSeenUtc = now
