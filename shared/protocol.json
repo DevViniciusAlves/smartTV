@@ -59,7 +59,7 @@
       "PAIR_REJECTED { type, tvId, phoneId, reason }",
       "AUTH_OK { type, tvId, phoneId, state }",
       "AUTH_FAILED { type, tvId, phoneId, reason }",
-      "TV_STATE { type, tvId, state: { volume, muted, activeStream, currentView, inputLocked, tvName, appVersion, macAddress, audioOutputs?, shutdownTimerMinutes } }",
+      "TV_STATE { type, tvId, state: { volume, brightness, muted, activeStream, currentView, inputLocked, tvName, appVersion, macAddress, audioOutputs?, shutdownTimerMinutes } }",
       "TV_FEEDBACK { type, tvId, kind, message }",
       "TV_OFFLINE { type, tvId }"
     ],
@@ -67,6 +67,7 @@
       "JOIN_WITH_CODE { type, code, phoneId, deviceName }",
       "AUTH_RECONNECT { type, tvId, phoneId, pairToken, deviceName }",
       "REMOTE_CMD { type, tvId, phoneId, pairToken, action, payload? }",
+      "PING { type } — app-level liveness probe, relay answers PONG (fast resume without reconnect)",
       "WAKE_PC { type, tvId, phoneId, pairToken, mac? }",
       "UNPAIR { type, tvId, phoneId }"
     ],
@@ -83,6 +84,7 @@
       "PAIR_APPROVED { type, tvId, pairToken, tvName, state }",
       "PAIR_REJECTED { type, reason }",
       "CONNECTED { type, tvId, tvName, state }",
+      "PONG { type }",
       "AUTH_FAILED { type, reason }",
       "TV_STATE { type, state }",
       "TV_FEEDBACK { type, kind, message }",
@@ -106,6 +108,7 @@
     "VOL_DOWN",
     "MUTE",
     "SET_VOLUME",
+    "SET_BRIGHTNESS",
     "OPEN_STREAM",
     "TEXT_INPUT",
     "KEY_BACKSPACE",
@@ -129,6 +132,10 @@
   "audioOutputs": [
     "{ id, name, isDefault } — delivered inside TV_STATE.state.audioOutputs, populated on demand by LIST_AUDIO_OUTPUTS",
     "SET_AUDIO_OUTPUT payload: { deviceId }"
+  ],
+  "brightness": [
+    "SET_BRIGHTNESS payload: { brightness: 0-100 } — desktop applies via DDC/CI when the monitor supports it, otherwise via a dim overlay over the SmartTV window",
+    "TV_STATE.state.brightness mirrors the applied brightness (0-100) so the phone slider stays in sync"
   ],
   "playerAndMouse": [
     "LEFT/RIGHT seek -10s/+10s (cumulative) while a large unmuted player video is active; otherwise spatial navigation",

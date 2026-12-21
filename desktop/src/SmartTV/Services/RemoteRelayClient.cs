@@ -200,7 +200,10 @@ public sealed class RemoteRelayClient : IAsyncDisposable, IDisposable
             try
             {
                 using var connectTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                connectTimeoutCts.CancelAfter(TimeSpan.FromSeconds(15));
+                // 30s: a sleeping relay (Render free tier) may hold the
+                // handshake while it spins up; aborting too early just
+                // restarts the wait on the next attempt.
+                connectTimeoutCts.CancelAfter(TimeSpan.FromSeconds(30));
 
                 await ws.ConnectAsync(uri, connectTimeoutCts.Token).ConfigureAwait(false);
 
@@ -237,7 +240,10 @@ public sealed class RemoteRelayClient : IAsyncDisposable, IDisposable
 
             attempt++;
             SetStatus(ConnectionStatus.Disconnected);
-            var delaySeconds = Math.Min(30, (int)Math.Pow(2, Math.Min(attempt, 5)));
+            // Cap at 6s (was 30s): the phone feels every second of this as
+            // "connecting...", and the TV coming back fast is what lets a
+            // parked phone flip TV_OFFLINE -> CONNECTED almost instantly.
+            var delaySeconds = Math.Min(6, (int)Math.Pow(2, Math.Min(attempt, 3)));
             try
             {
                 await Task.Delay(TimeSpan.FromSeconds(delaySeconds), ct).ConfigureAwait(false);

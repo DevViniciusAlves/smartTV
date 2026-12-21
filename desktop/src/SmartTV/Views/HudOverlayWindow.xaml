@@ -11,6 +11,14 @@
         ResizeMode="NoResize">
 
     <Grid>
+        <!-- Brightness Dim Layer: escurece a janela principal quando o
+             monitor nao aceita brilho real via DDC/CI. Fica abaixo dos
+             OSDs/toasts para continuar legivel, e nao bloqueia cliques. -->
+        <Border x:Name="BrightnessDimLayer"
+                Background="Black"
+                Opacity="0"
+                IsHitTestVisible="False"/>
+
         <!-- Fullscreen Transition / Saving / Exiting Overlay -->
         <Border x:Name="TransitionOverlay"
                 IsHitTestVisible="False"
@@ -87,6 +95,41 @@
                 </Grid>
                 <TextBlock x:Name="VolumeValueText"
                            Text="50"
+                           FontSize="28" FontWeight="Bold"
+                           Foreground="#F8FAFC"
+                           HorizontalAlignment="Center"
+                           Margin="0,14,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Brightness OSD (Left-Center) -->
+        <Border x:Name="BrightnessOsd"
+                VerticalAlignment="Center"
+                HorizontalAlignment="Left"
+                Margin="44,0,0,0"
+                Background="#EE141923"
+                BorderBrush="#334155"
+                BorderThickness="1.5"
+                CornerRadius="20"
+                Padding="22,24"
+                Width="112"
+                Visibility="Collapsed">
+            <StackPanel HorizontalAlignment="Center">
+                <TextBlock x:Name="BrightnessIconText"
+                           Text="☀️"
+                           FontSize="28"
+                           HorizontalAlignment="Center"
+                           Margin="0,0,0,14"/>
+                <Grid Height="180" Width="14" HorizontalAlignment="Center">
+                    <Border Background="#1E293B" CornerRadius="7"/>
+                    <Border x:Name="BrightnessFillBar"
+                            Background="#F59E0B"
+                            CornerRadius="7"
+                            VerticalAlignment="Bottom"
+                            Height="180"/>
+                </Grid>
+                <TextBlock x:Name="BrightnessValueText"
+                           Text="100"
                            FontSize="28" FontWeight="Bold"
                            Foreground="#F8FAFC"
                            HorizontalAlignment="Center"

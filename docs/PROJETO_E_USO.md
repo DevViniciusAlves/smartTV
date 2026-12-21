@@ -14,6 +14,7 @@ O **SmartTV** transforma um PC Windows em uma **Smart TV completa**, executada a
      - **Disney+**
      - **Max**
    - Controle exato de **Volume do Windows (0–100)** via NAudio com OSD em tela.
+   - Controle de **Brilho da tela (0–100)** pelo botão `Brilho` ao lado de `Menu` no celular (modal com barra arrastável): brilho real do monitor via DDC/CI quando suportado, senão overlay escuro sobre a janela do SmartTV, com OSD em tela e valor persistido/sincronizado.
    - **Bloqueio de teclado e mouse** ao usar o controle remoto (com desbloqueio seguro via celular ou segurando `ESC` por 3s / `Ctrl+Shift+Alt+U`).
    - **Auto-Update embutido** conectado às GitHub Releases (`DevViniciusAlves/smartTV`).
 2. **`remote-web/` (`/controle` — Next.js + Tailwind CSS na Vercel)**
@@ -38,7 +39,7 @@ O **SmartTV** transforma um PC Windows em uma **Smart TV completa**, executada a
 1. Abra `https://<seu-dominio>.vercel.app/controle` no navegador do celular (ou escaneie o QR Code na TV).
 2. Digite o código de 6 dígitos exibido na TV.
 3. O celular exibe **`CONECTADO`** e salva a conexão permanentemente — nas próximas vezes reconecta sozinho!
-4. Use as setas, `OK`, `Voltar`, `Início`, `Vol +/-`, `Mute` e os atalhos dos 5 streamings.
+4. Use as setas, `OK`, `Voltar`, `Início`, `Menu`, `Brilho` (arraste a barra para ajustar o brilho da TV), `Vol +/-`, `Mute` e os atalhos dos 5 streamings.
 
 ### C. Atalhos de Segurança no PC
 - **Destravar Mouse/Teclado de emergência**: segure **`ESC` por 3 segundos** ou pressione **`Ctrl + Shift + Alt + U`**.

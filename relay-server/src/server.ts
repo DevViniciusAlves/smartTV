@@ -60,9 +60,33 @@ export function createRelayServer(heartbeatIntervalMs?: number): RelayServerInst
   return { app, server, wss, roomManager, close };
 }
 
+/**
+ * Self-ping keepalive: free-tier hosts (Render) spin the service down after
+ * ~15 min without inbound traffic, and the first connection then pays a slow
+ * cold start. Pinging our own /health every 8 minutes counts as inbound
+ * traffic and keeps the instance warm, so phones/TVs reconnect instantly.
+ * RENDER_EXTERNAL_URL is injected automatically by Render; SELF_PING_URL
+ * can be set manually on other hosts.
+ */
+function startSelfKeepAlive(): NodeJS.Timeout | null {
+  const baseUrl = process.env.RENDER_EXTERNAL_URL || process.env.SELF_PING_URL;
+  if (!baseUrl) return null;
+
+  const healthUrl = `${baseUrl.replace(/\/+$/, "")}/health`;
+  const timer = setInterval(() => {
+    void fetch(healthUrl).catch(() => {
+      // Next ping retries; a failed ping must never crash the relay.
+    });
+  }, 8 * 60 * 1000);
+  timer.unref();
+  console.log(`[relay-server] Self-keepalive pinging ${healthUrl} every 8 min`);
+  return timer;
+}
+
 if (require.main === module) {
   const PORT = Number(process.env.PORT) || 10000;
   const { server } = createRelayServer();
+  startSelfKeepAlive();
   server.listen(PORT, () => {
     console.log(`[relay-server] Listening on port ${PORT}`);
   });

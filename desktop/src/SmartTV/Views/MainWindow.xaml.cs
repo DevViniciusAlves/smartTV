@@ -18,6 +18,7 @@ public partial class MainWindow : Window
 {
     private readonly LocalStorageService _storage;
     private readonly VolumeService _volumeService;
+    private readonly BrightnessService _brightnessService;
     private readonly AudioOutputService _audioOutputService = new();
     private readonly InputLockService _inputLockService;
     private readonly PairingService _pairingService;
@@ -41,6 +42,7 @@ public partial class MainWindow : Window
     public MainWindow(
         LocalStorageService storage,
         VolumeService volumeService,
+        BrightnessService brightnessService,
         InputLockService inputLockService,
         PairingService pairingService,
         UpdateService updateService,
@@ -51,6 +53,7 @@ public partial class MainWindow : Window
 
         _storage = storage;
         _volumeService = volumeService;
+        _brightnessService = brightnessService;
         _inputLockService = inputLockService;
         _pairingService = pairingService;
         _updateService = updateService;
@@ -93,6 +96,7 @@ public partial class MainWindow : Window
         _hud.Owner = this;
         _hud.SyncBounds(this);
         _hud.Show();
+        _hud.SetBrightnessDim(_brightnessService.Brightness, _brightnessService.UsingOverlayFallback);
 
         SplashStatusText.Text = "Iniciando SmartTV...";
         await Task.Delay(350);
@@ -521,6 +525,13 @@ public partial class MainWindow : Window
             _ = _relayClient.SendStateAsync(BuildStateSnapshot());
         });
 
+        _brightnessService.BrightnessChanged += (brightness, usingOverlay) => Dispatcher.Invoke(() =>
+        {
+            _hud.SetBrightnessDim(brightness, usingOverlay);
+            _hud.ShowBrightness(brightness);
+            _ = _relayClient.SendStateAsync(BuildStateSnapshot());
+        });
+
         _inputLockService.LockStateChanged += (locked, reason) => Dispatcher.Invoke(() =>
         {
             LockIndicatorText.Text = locked ? "Modo Controle Ativo (Mouse/Teclado bloqueados)" : "";
@@ -581,6 +592,7 @@ public partial class MainWindow : Window
         return new TvStateSnapshot
         {
             Volume = _volumeService.Volume,
+            Brightness = _brightnessService.Brightness,
             Muted = _volumeService.IsMuted,
             ActiveStream = _activeStream?.Id,
             CurrentView = _currentView,
@@ -693,7 +705,9 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task HandleRemoteCommandAsync(RemoteCommandEventArgs args)
+    // Internal (not private) so the tray/background handler in App can replay
+    // a command here after waking/creating this window (see WakeWindowAndReplay).
+    internal async Task HandleRemoteCommandAsync(RemoteCommandEventArgs args)
     {
         string action = args.Action.ToUpperInvariant();
 
@@ -717,6 +731,12 @@ public partial class MainWindow : Window
                 if (args.GetPayloadInt("volume") is int vol)
                 {
                     _volumeService.SetVolume(vol);
+                }
+                return;
+            case "SET_BRIGHTNESS":
+                if (args.GetPayloadInt("brightness") is int brightness)
+                {
+                    _brightnessService.SetBrightness(brightness);
                 }
                 return;
             case "TOGGLE_INPUT_LOCK":

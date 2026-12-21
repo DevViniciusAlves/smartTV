@@ -24,6 +24,16 @@ export interface WsClientCallbacks {
 
 const BACKOFF_MS = [100, 300, 800, 1500];
 const WAKING_THRESHOLD_MS = 3500;
+/** App-level PING/PONG cadence while the socket is open. */
+const HEARTBEAT_INTERVAL_MS = 15_000;
+/** No frame for this long on an OPEN socket means it is a half-open zombie. */
+const STALE_SOCKET_MS = 60_000;
+/** Burst of resume events (visibilitychange/focus/pageshow/online) counts once. */
+const RESUME_DEDUPE_MS = 2_500;
+/** A CONNECTING socket younger than this is an attempt in flight — never abort it. */
+const CONNECTING_GRACE_MS = 8_000;
+/** After a real CONNECTED, keep showing CONNECTED during fast reconnect bursts. */
+const CONNECTED_STATUS_GRACE_MS = 10_000;
 
 export class RemoteWsClient {
   private ws: WebSocket | null = null;
@@ -37,9 +47,13 @@ export class RemoteWsClient {
   private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private wakingTimer: ReturnType<typeof setTimeout> | null = null;
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private resumeVerifyTimer: ReturnType<typeof setTimeout> | null = null;
   private manuallyClosed = false;
-  private lastHiddenAt: number | null = null;
   private lastMessageAt = Date.now();
+  private lastAuthenticatedAt = 0;
+  private lastResumeHandledAt = 0;
+  private lastSocketOpenAttemptAt = 0;
   private pendingCommands: Array<{ action: RemoteAction; payload?: Record<string, unknown> }> = [];
 
   constructor(callbacks: WsClientCallbacks) {
@@ -47,36 +61,7 @@ export class RemoteWsClient {
 
     if (typeof window !== "undefined") {
       const handleInstantResume = () => {
-        if (typeof document !== "undefined" && document.visibilityState === "hidden") {
-          this.lastHiddenAt = Date.now();
-          return;
-        }
-        if (this.manuallyClosed || !this.pairing) return;
-
-        const hiddenForMs = this.lastHiddenAt ? Date.now() - this.lastHiddenAt : 0;
-        this.lastHiddenAt = null;
-
-        // iOS suspends PWAs with the socket half-dead: readyState can still
-        // report OPEN after resume while the TCP connection is gone, so the
-        // closed check alone never reconnects. Force a fresh socket when the
-        // page was hidden for a while or no frame arrived recently.
-        const socketStale =
-          this.ws?.readyState === WebSocket.OPEN &&
-          Date.now() - this.lastMessageAt > 35000;
-
-        if (
-          !this.ws ||
-          this.ws.readyState !== WebSocket.OPEN ||
-          hiddenForMs > 25000 ||
-          socketStale
-        ) {
-          if (this.reconnectTimer) {
-            clearTimeout(this.reconnectTimer);
-            this.reconnectTimer = null;
-          }
-          this.reconnectAttempt = 0;
-          this.openSocket(true);
-        }
+        this.handleResume();
       };
 
       document.addEventListener("visibilitychange", handleInstantResume);
@@ -103,7 +88,12 @@ export class RemoteWsClient {
     this.pendingJoin = null;
     this.relayUrl = pairing.relayUrl;
     this.reconnectAttempt = 0;
-    this.openSocket(false);
+    // Saved pairing returning from a cold start: show CONNECTED right away
+    // (commands queue until the socket authenticates, and a TV_OFFLINE /
+    // failure corrects the label within the grace window below).
+    this.lastAuthenticatedAt = Date.now();
+    this.setStatus("CONNECTED");
+    this.openSocket(true);
   }
 
   public pairWithCode(relayUrl: string, code: string, phoneId: string): void {
@@ -192,10 +182,96 @@ export class RemoteWsClient {
       clearTimeout(this.wakingTimer);
       this.wakingTimer = null;
     }
+    this.stopHeartbeat();
+    if (this.resumeVerifyTimer) {
+      clearTimeout(this.resumeVerifyTimer);
+      this.resumeVerifyTimer = null;
+    }
+  }
+
+  private stopHeartbeat(): void {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+  }
+
+  private startHeartbeat(socket: WebSocket): void {
+    this.stopHeartbeat();
+    this.heartbeatTimer = setInterval(() => {
+      if (this.ws !== socket || socket.readyState !== WebSocket.OPEN) return;
+      // OPEN but silent for a whole minute despite PINGs: half-open zombie
+      // socket (common after backgrounding). Replace it with a fresh one.
+      if (Date.now() - this.lastMessageAt > STALE_SOCKET_MS) {
+        this.openSocket(true);
+        return;
+      }
+      this.sendRaw({ type: "PING" });
+    }, HEARTBEAT_INTERVAL_MS);
+  }
+
+  /**
+   * Returning to the PWA (visibility/focus/pageshow/online — iOS fires all of
+   * them in one burst, mobile browsers fire several on every app switch).
+   *
+   * Fast path first: a still-OPEN, authenticated socket is *verified* with a
+   * PING instead of being torn down, so re-entry is instant when the socket
+   * survived backgrounding. Only a socket that fails the probe, is closed,
+   * or has been CONNECTING for too long gets replaced — and a burst of
+   * resume events must never abort a connection attempt already in flight.
+   */
+  private handleResume(): void {
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+      return;
+    }
+    if (this.manuallyClosed || !this.pairing) return;
+
+    const now = Date.now();
+    if (now - this.lastResumeHandledAt < RESUME_DEDUPE_MS) return;
+    this.lastResumeHandledAt = now;
+
+    const socket = this.ws;
+
+    if (socket?.readyState === WebSocket.OPEN) {
+      if (this.status === "CONNECTED") {
+        const pingSentAt = now;
+        this.sendRaw({ type: "PING" });
+        if (this.resumeVerifyTimer) clearTimeout(this.resumeVerifyTimer);
+        this.resumeVerifyTimer = setTimeout(() => {
+          this.resumeVerifyTimer = null;
+          if (this.manuallyClosed || !this.pairing) return;
+          if (
+            this.ws === socket &&
+            socket.readyState === WebSocket.OPEN &&
+            this.lastMessageAt <= pingSentAt
+          ) {
+            // No PONG/frame since the probe: half-open socket, replace it.
+            this.openSocket(true);
+          }
+        }, 1500);
+      }
+      // OPEN but not yet authenticated: the auth reply is in flight.
+      return;
+    }
+
+    if (
+      socket?.readyState === WebSocket.CONNECTING &&
+      now - this.lastSocketOpenAttemptAt < CONNECTING_GRACE_MS
+    ) {
+      return;
+    }
+
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.reconnectAttempt = 0;
+    this.openSocket(true);
   }
 
   private openSocket(isReconnect: boolean): void {
     this.clearTimers();
+    this.lastSocketOpenAttemptAt = Date.now();
 
     if (this.ws) {
       this.ws.onopen = null;
@@ -210,7 +286,16 @@ export class RemoteWsClient {
       this.ws = null;
     }
 
-    this.setStatus(isReconnect ? "RECONNECTING" : "CONNECTING");
+    // Keep showing CONNECTED during a fast reconnect burst right after a
+    // real CONNECTED (or an optimistic saved-pairing start); downgrade only
+    // once the grace window expires so a truly dead relay still reads honestly.
+    const keepConnected =
+      isReconnect &&
+      this.status === "CONNECTED" &&
+      Date.now() - this.lastAuthenticatedAt < CONNECTED_STATUS_GRACE_MS;
+    if (!keepConnected) {
+      this.setStatus(isReconnect ? "RECONNECTING" : "CONNECTING");
+    }
 
     this.wakingTimer = setTimeout(() => {
       if (this.status === "CONNECTING" || this.status === "RECONNECTING") {
@@ -237,6 +322,7 @@ export class RemoteWsClient {
       }
       this.reconnectAttempt = 0;
       this.lastMessageAt = Date.now();
+      this.startHeartbeat(socket);
 
       const deviceName = getDeviceName();
 
@@ -277,6 +363,7 @@ export class RemoteWsClient {
         clearTimeout(this.wakingTimer);
         this.wakingTimer = null;
       }
+      this.stopHeartbeat();
       this.ws = null;
 
       if (this.manuallyClosed) {
@@ -296,7 +383,12 @@ export class RemoteWsClient {
     const delay =
       BACKOFF_MS[Math.min(this.reconnectAttempt, BACKOFF_MS.length - 1)];
     this.reconnectAttempt += 1;
-    this.setStatus("RECONNECTING");
+    const keepConnected =
+      this.status === "CONNECTED" &&
+      Date.now() - this.lastAuthenticatedAt < CONNECTED_STATUS_GRACE_MS;
+    if (!keepConnected) {
+      this.setStatus("RECONNECTING");
+    }
 
     this.reconnectTimer = setTimeout(() => {
       if (!this.manuallyClosed && this.pairing) {
@@ -327,6 +419,7 @@ export class RemoteWsClient {
           tvName: msg.tvName || "SmartTV",
           relayUrl: this.relayUrl,
         };
+        this.lastAuthenticatedAt = Date.now();
         this.setStatus("CONNECTED");
         this.callbacks.onPairApproved({
           tvId: msg.tvId,
@@ -346,6 +439,7 @@ export class RemoteWsClient {
         break;
       }
       case "CONNECTED": {
+        this.lastAuthenticatedAt = Date.now();
         this.setStatus("CONNECTED");
         if (msg.state) {
           this.callbacks.onTvState(msg.state);
@@ -361,6 +455,7 @@ export class RemoteWsClient {
         break;
       }
       case "AUTH_FAILED": {
+        this.lastAuthenticatedAt = 0;
         this.pairing = null;
         this.setStatus("DISCONNECTED");
         this.callbacks.onAuthFailed(
@@ -370,6 +465,7 @@ export class RemoteWsClient {
         break;
       }
       case "TV_STATE": {
+        this.lastAuthenticatedAt = Date.now();
         this.setStatus("CONNECTED");
         this.callbacks.onTvState(msg.state);
         break;
@@ -379,7 +475,12 @@ export class RemoteWsClient {
         break;
       }
       case "TV_OFFLINE": {
+        this.lastAuthenticatedAt = 0;
         this.setStatus("TV_OFFLINE");
+        break;
+      }
+      case "PONG": {
+        // Liveness confirmed; onmessage already refreshed lastMessageAt.
         break;
       }
       case "ERROR": {

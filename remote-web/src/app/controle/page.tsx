@@ -8,7 +8,7 @@ import React, {
   useCallback,
 } from "react";
 import { useSearchParams } from "next/navigation";
-import { Keyboard, MousePointer2, X, Lock, ShieldCheck, ArrowLeft, Home, Menu } from "lucide-react";
+import { Keyboard, MousePointer2, X, Lock, ShieldCheck, ArrowLeft, Home, Menu, Sun, SunDim } from "lucide-react";
 import {
   ConnectionStatus,
   DEFAULT_TV_STATE,
@@ -57,9 +57,13 @@ function ControleContent() {
   const [touchpadOpen, setTouchpadOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [confirmHomeOpen, setConfirmHomeOpen] = useState(false);
+  const [brightnessOpen, setBrightnessOpen] = useState(false);
+  const [brightnessValue, setBrightnessValue] = useState(100);
 
   const clientRef = useRef<RemoteWsClient | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const brightnessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const brightnessPendingRef = useRef<number | null>(null);
   const autoPairedCodeRef = useRef<string | null>(null);
 
   const showToast = useCallback((message: string) => {
@@ -227,6 +231,52 @@ function ControleContent() {
     []
   );
 
+  // Envia o brilho pendente (uma vez) e limpa o throttle do slider.
+  const flushBrightness = useCallback(() => {
+    if (brightnessTimerRef.current) {
+      clearTimeout(brightnessTimerRef.current);
+      brightnessTimerRef.current = null;
+    }
+    if (brightnessPendingRef.current !== null) {
+      sendAction("SET_BRIGHTNESS", { brightness: brightnessPendingRef.current });
+      brightnessPendingRef.current = null;
+    }
+  }, [sendAction]);
+
+  // Arrasto do slider: atualiza na hora na tela do celular e envia
+  // para a TV com throttle para não inundar o relay/desktop.
+  const handleBrightnessChange = useCallback(
+    (value: number) => {
+      setBrightnessValue(value);
+      brightnessPendingRef.current = value;
+      if (!brightnessTimerRef.current) {
+        brightnessTimerRef.current = setTimeout(flushBrightness, 120);
+      }
+    },
+    [flushBrightness]
+  );
+
+  // Soltou o dedo / perdeu foco: garante que o valor final chegue na TV.
+  const handleBrightnessCommit = useCallback(() => {
+    flushBrightness();
+  }, [flushBrightness]);
+
+  const handleOpenBrightness = useCallback(() => {
+    setBrightnessValue(tvState.brightness ?? 100);
+    setBrightnessOpen(true);
+  }, [tvState.brightness]);
+
+  const handleCloseBrightness = useCallback(() => {
+    flushBrightness();
+    setBrightnessOpen(false);
+  }, [flushBrightness]);
+
+  useEffect(() => {
+    return () => {
+      if (brightnessTimerRef.current) clearTimeout(brightnessTimerRef.current);
+    };
+  }, []);
+
   const handleOpenStream = useCallback(
     (stream: StreamApp) => {
       sendAction("OPEN_STREAM", { streamId: stream.id, url: stream.url });
@@ -312,8 +362,8 @@ function ControleContent() {
         </div>
       )}
 
-      {/* Navigation Row: Voltar | Início | Menu (above D-Pad) */}
-      <div className="grid grid-cols-3 gap-1.5 shrink-0 select-none">
+      {/* Navigation Row: Voltar | Início | Menu | Brilho (above D-Pad) */}
+      <div className="grid grid-cols-4 gap-1.5 shrink-0 select-none">
         <button
           type="button"
           disabled={controlsDisabled}
@@ -340,6 +390,15 @@ function ControleContent() {
         >
           <Menu className="h-3.5 w-3.5 text-zinc-300" />
           <span>Menu</span>
+        </button>
+        <button
+          type="button"
+          disabled={controlsDisabled}
+          onClick={handleOpenBrightness}
+          className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-remote-surface border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 disabled:opacity-40 transition"
+        >
+          <Sun className="h-3.5 w-3.5 text-amber-300" />
+          <span>Brilho</span>
         </button>
       </div>
 
@@ -449,6 +508,86 @@ function ControleContent() {
                 Ir para Início
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Brightness Modal: drag slider to set screen brightness 0-100 */}
+      {brightnessOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-5 backdrop-blur-sm"
+          onClick={handleCloseBrightness}
+        >
+          <div
+            className="w-full max-w-xs rounded-2xl bg-remote-surface border border-remote-border p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-1 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Sun className="h-5 w-5 text-amber-300" />
+                <h3 className="text-base font-semibold text-white">
+                  Brilho da Tela
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={handleCloseBrightness}
+                aria-label="Fechar"
+                className="flex h-7 w-7 items-center justify-center rounded-full bg-remote-elevated text-zinc-400 hover:text-white active:scale-95 transition"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-1 flex items-end justify-center gap-2">
+              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-amber-500/15 border border-amber-400/40">
+                <Sun className="h-6 w-6 text-amber-300" />
+              </span>
+              <span className="text-3xl font-bold tabular-nums text-white">
+                {brightnessValue}
+                <span className="text-base font-medium text-zinc-400">%</span>
+              </span>
+            </div>
+
+            <div className="mt-4 flex items-center gap-2.5">
+              <SunDim className="h-4 w-4 shrink-0 text-zinc-500" />
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={brightnessValue}
+                disabled={controlsDisabled}
+                aria-label="Brilho da tela"
+                onChange={(e) =>
+                  handleBrightnessChange(Number(e.target.value))
+                }
+                onPointerUp={handleBrightnessCommit}
+                onBlur={handleBrightnessCommit}
+                className="brightness-slider w-full disabled:opacity-40"
+                style={{
+                  background: `linear-gradient(to right, #f59e0b 0%, #f59e0b ${brightnessValue}%, #27272a ${brightnessValue}%, #27272a 100%)`,
+                }}
+              />
+              <Sun className="h-5 w-5 shrink-0 text-amber-300" />
+            </div>
+
+            <div className="mt-1 flex justify-between px-6 text-[10px] tabular-nums text-zinc-500">
+              <span>0%</span>
+              <span>100%</span>
+            </div>
+
+            <p className="mt-3 text-center text-[11px] leading-relaxed text-zinc-400">
+              Arraste a barra para ajustar o brilho da tela da TV.
+            </p>
+
+            <button
+              type="button"
+              onClick={handleCloseBrightness}
+              className="mt-4 w-full rounded-xl bg-remote-elevated border border-remote-border py-2.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800 active:scale-95 transition"
+            >
+              Fechar
+            </button>
           </div>
         </div>
       )}

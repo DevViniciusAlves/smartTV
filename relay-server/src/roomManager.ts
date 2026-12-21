@@ -24,6 +24,7 @@ interface PendingPhone {
   tvId: string;
   phoneId: string;
   deviceName: string;
+  pairToken?: string;
 }
 
 interface SocketMeta {
@@ -67,6 +68,11 @@ export class RoomManager {
     }
 
     switch (msg.type) {
+      // App-level liveness probe (browser WebSocket cannot send protocol pings)
+      case "PING":
+        this.send(ws, { type: "PONG" });
+        break;
+
       // TV -> Relay
       case "REGISTER_TV":
         this.handleRegisterTv(ws, msg);
@@ -139,17 +145,18 @@ export class RoomManager {
             reason: "TV disconnected",
           });
         }
-        // Notify any pending phones waiting on this TV
-        for (const [key, pending] of this.pendingPhones.entries()) {
+        // Notify any pending phones waiting on this TV, but keep them parked:
+        // when the TV re-registers we re-verify them automatically instead of
+        // leaving the phone stuck on TV_OFFLINE until it is reopened.
+        for (const pending of this.pendingPhones.values()) {
           if (pending.tvId === meta.tvId) {
             this.send(pending.ws, {
               type: "TV_OFFLINE",
               reason: "TV disconnected",
             });
-            this.pendingPhones.delete(key);
           }
         }
-        if (room.phones.size === 0) {
+        if (room.phones.size === 0 && !this.hasPendingPhone(meta.tvId)) {
           this.rooms.delete(meta.tvId);
         }
       }
@@ -174,7 +181,7 @@ export class RoomManager {
               });
             }
           }
-          if (!room.tvSocket && room.phones.size === 0) {
+          if (!room.tvSocket && room.phones.size === 0 && !this.hasPendingPhone(tvId)) {
             this.rooms.delete(tvId);
           }
         }
@@ -222,6 +229,18 @@ export class RoomManager {
 
     this.socketMeta.set(ws, { role: "tv", tvId });
     this.send(ws, { type: "REGISTERED", tvId });
+
+    // Wake any phones that parked here while the TV was offline: ask the TV
+    // to verify them again so they flip to CONNECTED without reopening the PWA.
+    for (const pending of this.pendingPhones.values()) {
+      if (pending.tvId !== tvId) continue;
+      this.send(ws, {
+        type: "VERIFY_PHONE",
+        phoneId: pending.phoneId,
+        pairToken: pending.pairToken ?? "",
+        deviceName: pending.deviceName,
+      });
+    }
   }
 
   private handleRequestPairCode(
@@ -551,6 +570,16 @@ export class RoomManager {
 
     const room = this.rooms.get(tvId);
     if (!room || !room.tvSocket || room.tvSocket.readyState !== WebSocket.OPEN) {
+      // Park the phone instead of dropping it: handleRegisterTv re-verifies
+      // parked phones as soon as the TV comes back online.
+      this.pendingPhones.set(`${tvId}:${phoneId}`, {
+        ws,
+        tvId,
+        phoneId,
+        deviceName,
+        pairToken,
+      });
+      this.socketMeta.set(ws, { role: "phone", tvId, phoneId });
       this.send(ws, {
         type: "TV_OFFLINE",
         reason: "TV is offline",
@@ -584,6 +613,7 @@ export class RoomManager {
       tvId,
       phoneId,
       deviceName,
+      pairToken,
     });
     room.approvedTokens.set(phoneId, pairToken);
     this.socketMeta.set(ws, { role: "phone", tvId, phoneId });
@@ -707,6 +737,13 @@ export class RoomManager {
         phoneId,
       });
     }
+  }
+
+  private hasPendingPhone(tvId: string): boolean {
+    for (const pending of this.pendingPhones.values()) {
+      if (pending.tvId === tvId) return true;
+    }
+    return false;
   }
 
   // ---- Helpers ----

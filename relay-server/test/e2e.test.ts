@@ -332,4 +332,69 @@ describe("SmartTV Relay Server E2E", () => {
 
     await phone.close();
   });
+
+  it("PING gets PONG and a phone parked while the TV is offline auto-connects on REGISTER_TV", async () => {
+    const tvId = "tv-park-01";
+    const tvName = "Parked TV";
+    const phoneId = "phone-park-01";
+    const pairToken = "perm-token-park";
+    const state = { volume: 33, muted: false, tvName };
+
+    const phone = new TestWsClient(wsUrl);
+    await phone.waitOpen();
+
+    phone.send({ type: "PING" });
+    const pong = await phone.nextMessage();
+    assert.deepEqual(pong, { type: "PONG" });
+
+    // TV is not registered yet: phone is parked with TV_OFFLINE, not dropped.
+    phone.send({
+      type: "AUTH_RECONNECT",
+      tvId,
+      phoneId,
+      pairToken,
+      deviceName: "Parked Phone",
+    });
+    const offline = await phone.nextMessage();
+    assert.equal(offline.type, "TV_OFFLINE");
+
+    // TV comes online: relay must re-verify the parked phone automatically.
+    const tv = new TestWsClient(wsUrl);
+    await tv.waitOpen();
+    tv.send({ type: "REGISTER_TV", tvId, tvName });
+    const registered = await tv.nextMessage();
+    assert.deepEqual(registered, { type: "REGISTERED", tvId });
+
+    const verify = await tv.nextMessage();
+    assert.deepEqual(verify, {
+      type: "VERIFY_PHONE",
+      phoneId,
+      pairToken,
+      deviceName: "Parked Phone",
+    });
+
+    tv.send({ type: "AUTH_OK", tvId, phoneId, state });
+    const connected = await phone.nextMessage();
+    assert.deepEqual(connected, {
+      type: "CONNECTED",
+      tvId,
+      tvName,
+      state,
+    });
+
+    // Commands flow immediately after the automatic reconnection.
+    phone.send({
+      type: "REMOTE_CMD",
+      tvId,
+      phoneId,
+      pairToken,
+      action: "VOL_UP",
+    });
+    const cmd = await tv.nextMessage();
+    assert.equal(cmd.type, "REMOTE_CMD");
+    assert.equal(cmd.action, "VOL_UP");
+
+    await phone.close();
+    await tv.close();
+  });
 });

@@ -21,6 +21,8 @@ public partial class App : System.Windows.Application
 
     public LocalStorageService Storage { get; private set; } = null!;
     public VolumeService VolumeService { get; private set; } = null!;
+    public BrightnessService BrightnessService { get; private set; } = null!;
+    private System.Threading.Timer? _brightnessSaveTimer;
     public InputLockService InputLockService { get; private set; } = null!;
     public PairingService PairingService { get; private set; } = null!;
     public UpdateService UpdateService { get; private set; } = null!;
@@ -71,6 +73,9 @@ public partial class App : System.Windows.Application
         TrayStartupService.ApplyStartupRegistration(Storage.Settings.StartWithWindows);
 
         VolumeService = new VolumeService();
+        BrightnessService = new BrightnessService(Storage.Settings.Brightness);
+        BrightnessService.BrightnessChanged += OnBrightnessChanged;
+        _ = Task.Run(() => BrightnessService.Initialize());
         InputLockService = new InputLockService();
         PairingService = new PairingService();
         UpdateService = new UpdateService();
@@ -174,6 +179,7 @@ public partial class App : System.Windows.Application
         return new TvStateSnapshot
         {
             Volume = VolumeService.Volume,
+            Brightness = BrightnessService.Brightness,
             Muted = VolumeService.IsMuted,
             ActiveStream = null,
             CurrentView = "home",
@@ -190,9 +196,39 @@ public partial class App : System.Windows.Application
         _ = RelayClient.SendStateAsync(BuildStateSnapshotForRelay());
     }
 
-    // Handles the subset of remote commands that makes sense with no window
-    // open (tray/background after boot). When the window exists, MainWindow
-    // is the sole handler and this returns immediately.
+    // Persists the brightness (debounced, since the phone slider fires many
+    // values) and, with no window open, also syncs it to connected phones.
+    // With a window open, MainWindow's own handler syncs the state.
+    private void OnBrightnessChanged(int brightness, bool usingOverlayFallback)
+    {
+        var previous = Interlocked.Exchange(ref _brightnessSaveTimer, null);
+        previous?.Dispose();
+        _brightnessSaveTimer = new System.Threading.Timer(_ =>
+        {
+            try
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    try
+                    {
+                        Storage.Settings.Brightness = BrightnessService.Brightness;
+                        Storage.SaveSettings();
+                    }
+                    catch { }
+                });
+            }
+            catch { }
+        }, null, TimeSpan.FromMilliseconds(700), Timeout.InfiniteTimeSpan);
+
+        if (_mainWindow != null) return;
+        _ = RelayClient.SendStateAsync(BuildStateSnapshotForRelay());
+    }
+
+    // Handles remote commands with no window open (tray/background after
+    // boot): the services that work headless (volume, brightness, audio,
+    // mouse) run directly; anything that needs the window wakes it and is
+    // replayed through MainWindow. When the window exists, MainWindow is
+    // the sole handler and this returns immediately.
     private void OnBackgroundRelayCommand(object? sender, RemoteCommandEventArgs args)
     {
         if (_mainWindow != null) return;
@@ -214,6 +250,12 @@ public partial class App : System.Windows.Application
                 if (args.GetPayloadInt("volume") is int vol)
                 {
                     VolumeService.SetVolume(vol);
+                }
+                return;
+            case "SET_BRIGHTNESS":
+                if (args.GetPayloadInt("brightness") is int brightness)
+                {
+                    BrightnessService.SetBrightness(brightness);
                 }
                 return;
             case "LIST_AUDIO_OUTPUTS":
@@ -265,10 +307,43 @@ public partial class App : System.Windows.Application
                 var profile = StreamProfile.GetById(streamId);
                 if (profile != null)
                 {
-                    Dispatcher.BeginInvoke(ShowOrCreateMainWindow);
+                    // Wake the window AND actually open the stream — creating
+                    // the window alone left the user on the home screen.
+                    WakeWindowAndReplay(args);
                 }
                 return;
+            default:
+                // Everything else (HOME, PLAY_PAUSE, MENU, SHUTDOWN_PC,
+                // navigation, text input, updates...) needs the window/WebView:
+                // wake it and replay the command through the normal handler
+                // instead of silently dropping it in background mode.
+                WakeWindowAndReplay(args);
+                return;
         }
+    }
+
+    /// <summary>
+    /// Background-mode fallback: creates/shows the main window on the UI
+    /// thread, then replays the remote command through MainWindow's regular
+    /// handler so tray mode behaves exactly like an open window.
+    /// </summary>
+    private void WakeWindowAndReplay(RemoteCommandEventArgs args)
+    {
+        Dispatcher.BeginInvoke(async () =>
+        {
+            try
+            {
+                ShowOrCreateMainWindow();
+                if (_mainWindow != null)
+                {
+                    await _mainWindow.HandleRemoteCommandAsync(args);
+                }
+            }
+            catch
+            {
+                // Never crash UI on transient remote command error
+            }
+        });
     }
 
     private void ShowOrCreateMainWindow()
@@ -278,6 +353,7 @@ public partial class App : System.Windows.Application
             _mainWindow = new MainWindow(
                 Storage,
                 VolumeService,
+                BrightnessService,
                 InputLockService,
                 PairingService,
                 UpdateService,
@@ -306,6 +382,7 @@ public partial class App : System.Windows.Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        try { _brightnessSaveTimer?.Dispose(); } catch { }
         try { _signalCts?.Cancel(); } catch { }
         try { _showWindowEvent?.Dispose(); } catch { }
         try { TrayService?.Dispose(); } catch { }

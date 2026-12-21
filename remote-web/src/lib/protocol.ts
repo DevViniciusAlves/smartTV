@@ -74,6 +74,7 @@ export type RemoteAction =
   | "VOL_DOWN"
   | "MUTE"
   | "SET_VOLUME"
+  | "SET_BRIGHTNESS"
   | "OPEN_STREAM"
   | "TEXT_INPUT"
   | "KEY_BACKSPACE"
@@ -103,6 +104,8 @@ export interface AudioOutput {
 
 export interface TvState {
   volume: number;
+  /** Screen brightness 0–100 as applied by the desktop (hardware or overlay dim). */
+  brightness?: number;
   muted: boolean;
   activeStream: string | null;
   currentView: string;
@@ -121,6 +124,7 @@ export interface TvState {
 
 export const DEFAULT_TV_STATE: TvState = {
   volume: 50,
+  brightness: 100,
   muted: false,
   activeStream: null,
   currentView: "home",
@@ -171,6 +175,10 @@ export type PhoneToRelayMessage =
       type: "UNPAIR";
       tvId: string;
       phoneId: string;
+    }
+  | {
+      /** App-level liveness probe; the relay answers with PONG. */
+      type: "PING";
     };
 
 export type RelayToPhoneMessage =
@@ -211,4 +219,8 @@ export type RelayToPhoneMessage =
   | {
       type: "ERROR";
       message: string;
+    }
+  | {
+      /** Answer to the phone's PING probe. */
+      type: "PONG";
     };

@@ -10,6 +10,7 @@ namespace SmartTV.Views;
 public partial class HudOverlayWindow : Window
 {
     private readonly DispatcherTimer _volumeTimer;
+    private readonly DispatcherTimer _brightnessTimer;
     private readonly DispatcherTimer _toastTimer;
     private readonly DispatcherTimer _quickMenuTimer;
 
@@ -24,6 +25,13 @@ public partial class HudOverlayWindow : Window
         {
             _volumeTimer.Stop();
             VolumeOsd.Visibility = Visibility.Collapsed;
+        };
+
+        _brightnessTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.0) };
+        _brightnessTimer.Tick += (_, _) =>
+        {
+            _brightnessTimer.Stop();
+            BrightnessOsd.Visibility = Visibility.Collapsed;
         };
 
         _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.2) };
@@ -87,6 +95,45 @@ public partial class HudOverlayWindow : Window
                 VolumeOsd.Visibility = Visibility.Visible;
                 _volumeTimer.Stop();
                 _volumeTimer.Start();
+            }
+            catch { }
+        });
+    }
+
+    /// <summary>
+    /// Applies (or clears) the dim overlay. Brightness 100 always means no dim;
+    /// lower values darken proportionally (capped so content stays visible).
+    /// </summary>
+    public void SetBrightnessDim(int brightness, bool usingOverlayFallback)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            try
+            {
+                int clamped = Math.Clamp(brightness, 0, 100);
+                BrightnessDimLayer.Opacity = usingOverlayFallback
+                    ? (100 - clamped) / 100.0 * 0.85
+                    : 0;
+            }
+            catch { }
+        });
+    }
+
+    public void ShowBrightness(int brightness)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            try
+            {
+                int clamped = Math.Clamp(brightness, 0, 100);
+                BrightnessValueText.Text = clamped.ToString();
+                BrightnessIconText.Text = clamped == 0 ? "🌑" : (clamped < 35 ? "🔅" : (clamped < 70 ? "🔆" : "☀️"));
+                BrightnessFillBar.Height = 180.0 * clamped / 100.0;
+                BrightnessFillBar.Background = new SolidColorBrush(Color.FromRgb(245, 158, 11));
+
+                BrightnessOsd.Visibility = Visibility.Visible;
+                _brightnessTimer.Stop();
+                _brightnessTimer.Start();
             }
             catch { }
         });

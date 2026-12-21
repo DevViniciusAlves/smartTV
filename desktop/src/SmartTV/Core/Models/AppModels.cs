@@ -27,6 +27,13 @@ public sealed class TvStateSnapshot
     [JsonPropertyName("volume")]
     public int Volume { get; set; }
 
+    /// <summary>
+    /// Screen brightness 0–100 as applied by the desktop (real monitor
+    /// brightness via DDC/CI, or the equivalent dim-overlay level).
+    /// </summary>
+    [JsonPropertyName("brightness")]
+    public int Brightness { get; set; } = 100;
+
     [JsonPropertyName("muted")]
     public bool Muted { get; set; }
 
@@ -111,6 +118,7 @@ public sealed class AppSettings
     public string RemoteWebBaseUrl { get; set; } = "https://smartvv.vercel.app";
     public bool AutoLockInputOnRemote { get; set; } = true;
     public int VolumeStep { get; set; } = 5;
+    public int Brightness { get; set; } = 100;
     public bool StartWithWindows { get; set; } = true;
     public int MonitorIndex { get; set; } = 0;
     public bool AutoCheckUpdates { get; set; } = true;
