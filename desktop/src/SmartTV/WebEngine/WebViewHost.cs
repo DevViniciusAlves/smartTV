@@ -20,8 +20,6 @@ public sealed class WebViewHost : UserControl, IDisposable
     private readonly WebView2 _webView;
     private readonly System.Threading.SemaphoreSlim _initLock = new(1, 1);
     private long _lastSeekAtMs;
-    private string? _lastSeekArrowAction;
-    private long _lastSeekArrowTapAtMs;
     private CoreWebView2Environment? _environment;
     private string? _defaultUserAgent;
     private bool _isInitialized;
@@ -349,12 +347,12 @@ public sealed class WebViewHost : UserControl, IDisposable
                     break;
                 case "LEFT":
                     if (isYoutubeTv) await DispatchCdpKeyAsync("ArrowLeft", 37);
-                    else if (await IsPlayerActiveAsync() && !await IsInDialogScopeAsync()) await HandleDoubleTapSeekAsync("LEFT", -10, "ArrowLeft", 37);
+                    else if (await IsPlayerActiveAsync() && !await IsInDialogScopeAsync()) await SeekAsync(-10, "ArrowLeft", 37);
                     else await ExecAsync("window.__smartTvSpatialNav && window.__smartTvSpatialNav.move('LEFT');");
                     break;
                 case "RIGHT":
                     if (isYoutubeTv) await DispatchCdpKeyAsync("ArrowRight", 39);
-                    else if (await IsPlayerActiveAsync() && !await IsInDialogScopeAsync()) await HandleDoubleTapSeekAsync("RIGHT", 10, "ArrowRight", 39);
+                    else if (await IsPlayerActiveAsync() && !await IsInDialogScopeAsync()) await SeekAsync(10, "ArrowRight", 39);
                     else await ExecAsync("window.__smartTvSpatialNav && window.__smartTvSpatialNav.move('RIGHT');");
                     break;
                 case "OK":
@@ -640,22 +638,6 @@ public sealed class WebViewHost : UserControl, IDisposable
         {
             return false;
         }
-    }
-
-    private async Task HandleDoubleTapSeekAsync(string dir, int deltaSeconds, string key, int keyCode)
-    {
-        long now = Environment.TickCount64;
-        if (string.Equals(_lastSeekArrowAction, dir, StringComparison.Ordinal) &&
-            now - _lastSeekArrowTapAtMs <= 650)
-        {
-            _lastSeekArrowTapAtMs = 0;
-            _lastSeekArrowAction = null;
-            await SeekAsync(deltaSeconds, key, keyCode);
-            return;
-        }
-
-        _lastSeekArrowAction = dir;
-        _lastSeekArrowTapAtMs = now;
     }
 
     private async Task SeekAsync(int deltaSeconds, string key, int keyCode)
