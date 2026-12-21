@@ -14,6 +14,7 @@ import {
   Minimize2,
   SkipForward,
   FastForward,
+  X,
 } from "lucide-react";
 import { RemoteAction } from "@/lib/protocol";
 
