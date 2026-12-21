@@ -256,7 +256,7 @@
                         <TextBlock Text="CONTROLES PAREADOS (MÁX. 3)" FontSize="12" FontWeight="Bold" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                     </DockPanel>
 
-                    <Border Background="#0B0F19" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="16" Padding="12" MinHeight="88" MaxHeight="210">
+                    <Border Background="#0B0F19" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="16" Padding="10" MinHeight="64">
                         <Grid>
                             <TextBlock x:Name="NoPairedDevicesText"
                                        Text="Nenhum aparelho pareado ainda. Escaneie o QR Code acima para conectar."
@@ -265,45 +265,41 @@
                                        HorizontalAlignment="Center"
                                        VerticalAlignment="Center"
                                        Visibility="Collapsed"/>
-                            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                <ItemsControl x:Name="PairedDevicesList">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Border Background="#131B2B" BorderBrush="#23304A" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,4">
-                                                <DockPanel>
-                                                    <Button DockPanel.Dock="Right"
-                                                            Content="Remover"
-                                                            Tag="{Binding PhoneId}"
-                                                            Click="BtnRemovePairedDevice_Click"
-                                                            Padding="14,6"
-                                                            FontSize="12"
-                                                            FontWeight="SemiBold"
-                                                            Foreground="#FCA5A5"
-                                                            Background="#3B1520"
-                                                            BorderBrush="#7F1D1D"
-                                                            BorderThickness="1"
-                                                            Cursor="Hand"
-                                                            VerticalAlignment="Center"/>
-                                                    <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,14,0">
-                                                        <Border Background="#0E2E22" BorderBrush="#15803D" BorderThickness="1" CornerRadius="8" Padding="8,3">
-                                                            <TextBlock Text="Salvo" FontSize="11" FontWeight="SemiBold" Foreground="#4ADE80"/>
-                                                        </Border>
-                                                    </StackPanel>
-                                                    <StackPanel VerticalAlignment="Center">
-                                                        <TextBlock Text="{Binding DeviceName}" FontSize="15" FontWeight="Bold" Foreground="White"/>
-                                                        <TextBlock Text="{Binding PhoneId, StringFormat='ID: {0}'}" FontSize="11" Foreground="#64748B" Margin="0,2,0,0"/>
-                                                    </StackPanel>
-                                                </DockPanel>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </ScrollViewer>
+                            <ItemsControl x:Name="PairedDevicesList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="#121927" BorderBrush="#1F2B42" BorderThickness="1" CornerRadius="10" Padding="12,8" Margin="0,3">
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Right"
+                                                        Content="Remover"
+                                                        Tag="{Binding PhoneId}"
+                                                        Click="BtnRemovePairedDevice_Click"
+                                                        Padding="12,5"
+                                                        FontSize="11"
+                                                        FontWeight="SemiBold"
+                                                        Foreground="#FCA5A5"
+                                                        Background="#3B1520"
+                                                        BorderBrush="#7F1D1D"
+                                                        BorderThickness="1"
+                                                        Cursor="Hand"
+                                                        VerticalAlignment="Center"/>
+                                                <Border DockPanel.Dock="Right" Background="#0E2E22" BorderBrush="#15803D" BorderThickness="1" CornerRadius="8" Padding="8,2" VerticalAlignment="Center" Margin="0,0,10,0">
+                                                    <TextBlock Text="Salvo" FontSize="11" FontWeight="SemiBold" Foreground="#4ADE80"/>
+                                                </Border>
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding DeviceName}" FontSize="14" FontWeight="SemiBold" Foreground="White"/>
+                                                    <TextBlock Text="{Binding PhoneId, StringFormat='ID: {0}'}" FontSize="11" Foreground="#64748B" Margin="0,1,0,0"/>
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </Grid>
                     </Border>
 
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
-                        <Button Content="Fechar" Style="{StaticResource PrimaryButtonStyle}" MinWidth="120" Click="BtnCloseModals_Click"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+                        <Button Content="Fechar" Style="{StaticResource TopBarButtonStyle}" MinWidth="120" Click="BtnCloseModals_Click"/>
                     </StackPanel>
                 </StackPanel>
             </Border>

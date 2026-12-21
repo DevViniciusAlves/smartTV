@@ -228,10 +228,9 @@ export function StatusBar({
           {inputLocked && (
             <span
               title="Modo Controle ativo"
-              className="inline-flex items-center gap-0.5 rounded-md bg-amber-500/15 px-1 py-0.5 text-[9px] font-semibold text-amber-300 border border-amber-500/25"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/25"
             >
-              <Lock className="h-2.5 w-2.5" />
-              <span className="hidden min-[390px]:inline">PC</span>
+              <Lock className="h-3 w-3" />
             </span>
           )}
         </div>
@@ -243,7 +242,7 @@ export function StatusBar({
               onClick={() => setOpenWindowModalOpen(true)}
               aria-label="Abrir SmartTV no PC"
               title="Abrir a tela do SmartTV no PC"
-              className="flex h-7 items-center gap-1 whitespace-nowrap rounded-lg bg-sky-950/60 border border-sky-500/40 px-1.5 min-[390px]:px-2 text-[10px] min-[390px]:text-[11px] font-semibold text-sky-300 hover:bg-sky-950/80 active:scale-95 transition"
+              className="flex h-7 items-center gap-1 whitespace-nowrap rounded-lg bg-sky-950/60 border border-sky-500/40 px-2 text-[10px] font-semibold text-sky-300 hover:bg-sky-950/80 active:scale-95 transition"
             >
               <Monitor className="h-3 w-3 shrink-0" />
               <span>Abrir TV</span>
@@ -268,7 +267,7 @@ export function StatusBar({
                   setShutdownModalOpen(true);
                 }}
                 aria-label="Desligar PC"
-                className="flex h-7 items-center gap-1 whitespace-nowrap rounded-lg bg-rose-950/60 border border-rose-500/40 px-1.5 min-[390px]:px-2 text-[10px] min-[390px]:text-[11px] font-semibold text-rose-300 hover:bg-rose-950/80 active:scale-95 transition"
+                className="flex h-7 items-center gap-1 whitespace-nowrap rounded-lg bg-rose-950/60 border border-rose-500/40 px-2 text-[10px] font-semibold text-rose-300 hover:bg-rose-950/80 active:scale-95 transition"
               >
                 <Power className="h-3 w-3 shrink-0" />
                 <span>Desligar PC</span>
@@ -279,7 +278,7 @@ export function StatusBar({
                 onClick={() => setExitAppModalOpen(true)}
                 aria-label="Sair do SmartTV"
                 title="Fechar SmartTV no PC"
-                className="flex h-7 items-center gap-1 whitespace-nowrap rounded-lg bg-rose-950/45 border border-rose-500/35 px-1.5 min-[390px]:px-2 text-[10px] min-[390px]:text-[11px] font-semibold text-rose-300 hover:bg-rose-950/65 active:scale-95 disabled:opacity-40 transition"
+                className="flex h-7 items-center gap-1 whitespace-nowrap rounded-lg bg-rose-950/45 border border-rose-500/35 px-2 text-[10px] font-semibold text-rose-300 hover:bg-rose-950/65 active:scale-95 disabled:opacity-40 transition"
               >
                 <Power className="h-3 w-3 shrink-0" />
                 <span>Sair</span>

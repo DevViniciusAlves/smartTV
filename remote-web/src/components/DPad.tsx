@@ -26,11 +26,14 @@ export function DPad({ onAction, disabled = false }: DPadProps) {
     onAction(action);
   };
 
+  const dirBtnClass =
+    "flex h-16 w-24 min-[390px]:h-[4.25rem] min-[390px]:w-28 items-center justify-center rounded-2xl bg-gradient-to-b from-[#232632] to-[#171922] border border-white/10 text-zinc-100 shadow-[0_6px_16px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.12)] hover:border-white/20 active:scale-95 active:bg-blue-500/20 active:border-blue-400/50 disabled:opacity-40 transition";
+
   return (
     <div className="flex flex-1 min-h-0 items-center justify-center select-none">
-      <div className="relative h-44 w-44 min-[390px]:h-48 min-[390px]:w-48 rounded-full bg-gradient-to-b from-[#252631] via-[#1a1b23] to-[#121319] p-1.5 shadow-[0_14px_34px_rgba(0,0,0,0.75),inset_0_1px_1px_rgba(255,255,255,0.12)] border border-white/10">
-        {/* Subtle inner ring */}
-        <div className="pointer-events-none absolute inset-3 rounded-full border border-white/[0.04]" />
+      <div className="grid grid-cols-3 place-items-center gap-2">
+        {/* Top-left spacer */}
+        <div />
 
         {/* UP */}
         <button
@@ -38,21 +41,13 @@ export function DPad({ onAction, disabled = false }: DPadProps) {
           aria-label="Cima"
           disabled={disabled}
           onClick={trigger("UP")}
-          className="absolute top-1 left-1/2 -translate-x-1/2 flex h-14 w-20 items-start justify-center pt-2 rounded-t-full text-zinc-200 hover:text-white active:bg-white/10 active:scale-95 disabled:opacity-40 transition"
+          className={dirBtnClass}
         >
-          <ChevronUp className="h-6 w-6" strokeWidth={2.75} />
+          <ChevronUp className="h-8 w-8" strokeWidth={2.75} />
         </button>
 
-        {/* DOWN */}
-        <button
-          type="button"
-          aria-label="Baixo"
-          disabled={disabled}
-          onClick={trigger("DOWN")}
-          className="absolute bottom-1 left-1/2 -translate-x-1/2 flex h-14 w-20 items-end justify-center pb-2 rounded-b-full text-zinc-200 hover:text-white active:bg-white/10 active:scale-95 disabled:opacity-40 transition"
-        >
-          <ChevronDown className="h-6 w-6" strokeWidth={2.75} />
-        </button>
+        {/* Top-right spacer */}
+        <div />
 
         {/* LEFT */}
         <button
@@ -60,20 +55,9 @@ export function DPad({ onAction, disabled = false }: DPadProps) {
           aria-label="Esquerda"
           disabled={disabled}
           onClick={trigger("LEFT")}
-          className="absolute left-1 top-1/2 -translate-y-1/2 flex h-20 w-14 items-center justify-start pl-2 rounded-l-full text-zinc-200 hover:text-white active:bg-white/10 active:scale-95 disabled:opacity-40 transition"
+          className={dirBtnClass}
         >
-          <ChevronLeft className="h-6 w-6" strokeWidth={2.75} />
-        </button>
-
-        {/* RIGHT */}
-        <button
-          type="button"
-          aria-label="Direita"
-          disabled={disabled}
-          onClick={trigger("RIGHT")}
-          className="absolute right-1 top-1/2 -translate-y-1/2 flex h-20 w-14 items-center justify-end pr-2 rounded-r-full text-zinc-200 hover:text-white active:bg-white/10 active:scale-95 disabled:opacity-40 transition"
-        >
-          <ChevronRight className="h-6 w-6" strokeWidth={2.75} />
+          <ChevronLeft className="h-8 w-8" strokeWidth={2.75} />
         </button>
 
         {/* CENTER OK */}
@@ -82,10 +66,38 @@ export function DPad({ onAction, disabled = false }: DPadProps) {
           aria-label="OK"
           disabled={disabled}
           onClick={trigger("OK", 16)}
-          className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex h-[4.5rem] w-[4.5rem] min-[390px]:h-[4.85rem] min-[390px]:w-[4.85rem] items-center justify-center rounded-full bg-gradient-to-b from-[#333544] to-[#1e202a] border border-white/15 text-sm font-bold tracking-wider text-white shadow-[0_6px_16px_rgba(0,0,0,0.65),inset_0_1px_1px_rgba(255,255,255,0.2)] active:scale-95 disabled:opacity-40 transition"
+          className="flex h-14 w-20 min-[390px]:h-16 min-[390px]:w-24 items-center justify-center rounded-2xl bg-gradient-to-b from-blue-500 to-blue-600 border border-blue-400/50 text-base font-extrabold tracking-wider text-white shadow-[0_8px_20px_rgba(37,99,235,0.45),inset_0_1px_0_rgba(255,255,255,0.3)] hover:from-blue-400 hover:to-blue-500 active:scale-95 disabled:opacity-40 transition"
         >
           OK
         </button>
+
+        {/* RIGHT */}
+        <button
+          type="button"
+          aria-label="Direita"
+          disabled={disabled}
+          onClick={trigger("RIGHT")}
+          className={dirBtnClass}
+        >
+          <ChevronRight className="h-8 w-8" strokeWidth={2.75} />
+        </button>
+
+        {/* Bottom-left spacer */}
+        <div />
+
+        {/* DOWN */}
+        <button
+          type="button"
+          aria-label="Baixo"
+          disabled={disabled}
+          onClick={trigger("DOWN")}
+          className={dirBtnClass}
+        >
+          <ChevronDown className="h-8 w-8" strokeWidth={2.75} />
+        </button>
+
+        {/* Bottom-right spacer */}
+        <div />
       </div>
     </div>
   );

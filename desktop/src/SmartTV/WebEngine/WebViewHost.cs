@@ -20,6 +20,8 @@ public sealed class WebViewHost : UserControl, IDisposable
     private readonly WebView2 _webView;
     private readonly System.Threading.SemaphoreSlim _initLock = new(1, 1);
     private long _lastSeekAtMs;
+    private string? _lastSeekArrowAction;
+    private long _lastSeekArrowTapAtMs;
     private CoreWebView2Environment? _environment;
     private string? _defaultUserAgent;
     private bool _isInitialized;
@@ -331,7 +333,7 @@ public sealed class WebViewHost : UserControl, IDisposable
             _webView.Focus();
             if (!isYoutubeTv)
             {
-                await ExecAsync($"if(!window.__smartTvSpatialNav||window.__smartTvSpatialNav.v!==7){{{FallbackSpatialNavJs}}}");
+                await ExecAsync($"if(!window.__smartTvSpatialNav||window.__smartTvSpatialNav.v!==8){{{FallbackSpatialNavJs}}}");
                 await ExecAsync($"if(!window.__smartTvPlayer||window.__smartTvPlayer.v!==3){{{FallbackPlayerHooksJs}}}");
             }
 
@@ -347,12 +349,12 @@ public sealed class WebViewHost : UserControl, IDisposable
                     break;
                 case "LEFT":
                     if (isYoutubeTv) await DispatchCdpKeyAsync("ArrowLeft", 37);
-                    else if (await IsPlayerActiveAsync() && !await IsInDialogScopeAsync()) await SeekAsync(-10, "ArrowLeft", 37);
+                    else if (await IsPlayerActiveAsync() && !await IsInDialogScopeAsync()) await HandleDoubleTapSeekAsync("LEFT", -10, "ArrowLeft", 37);
                     else await ExecAsync("window.__smartTvSpatialNav && window.__smartTvSpatialNav.move('LEFT');");
                     break;
                 case "RIGHT":
                     if (isYoutubeTv) await DispatchCdpKeyAsync("ArrowRight", 39);
-                    else if (await IsPlayerActiveAsync() && !await IsInDialogScopeAsync()) await SeekAsync(10, "ArrowRight", 39);
+                    else if (await IsPlayerActiveAsync() && !await IsInDialogScopeAsync()) await HandleDoubleTapSeekAsync("RIGHT", 10, "ArrowRight", 39);
                     else await ExecAsync("window.__smartTvSpatialNav && window.__smartTvSpatialNav.move('RIGHT');");
                     break;
                 case "OK":
@@ -640,6 +642,22 @@ public sealed class WebViewHost : UserControl, IDisposable
         }
     }
 
+    private async Task HandleDoubleTapSeekAsync(string dir, int deltaSeconds, string key, int keyCode)
+    {
+        long now = Environment.TickCount64;
+        if (string.Equals(_lastSeekArrowAction, dir, StringComparison.Ordinal) &&
+            now - _lastSeekArrowTapAtMs <= 650)
+        {
+            _lastSeekArrowTapAtMs = 0;
+            _lastSeekArrowAction = null;
+            await SeekAsync(deltaSeconds, key, keyCode);
+            return;
+        }
+
+        _lastSeekArrowAction = dir;
+        _lastSeekArrowTapAtMs = now;
+    }
+
     private async Task SeekAsync(int deltaSeconds, string key, int keyCode)
     {
         // Anti-D7375 seek: ONE trusted arrow key per interval, dispatched
@@ -737,7 +755,7 @@ public sealed class WebViewHost : UserControl, IDisposable
 
     private const string FallbackSpatialNavJs = @"
 (function(){
-  if(window.__smartTvSpatialNav && window.__smartTvSpatialNav.v===7) return;
+  if(window.__smartTvSpatialNav && window.__smartTvSpatialNav.v===8) return;
   const FC='smarttv-dpad-focus', SID='smarttv-spatial-nav-style';
   let cur=null;
 
@@ -745,8 +763,12 @@ public sealed class WebViewHost : UserControl, IDisposable
     if(document.getElementById(SID)) return;
     const s=document.createElement('style');
     s.id=SID;
-    s.textContent='.'+FC+'{outline:3.5px solid #38BDF8!important;outline-offset:3px!important;box-shadow:0 0 0 6px rgba(56,189,248,.45),0 0 28px rgba(56,189,248,.85)!important;border-radius:10px!important;z-index:99999!important;transition:box-shadow .12s ease!important;}';
+    s.textContent='.'+FC+'{outline:3.5px solid #38BDF8!important;outline-offset:3px!important;box-shadow:0 0 0 5px rgba(56,189,248,.38),0 0 24px rgba(56,189,248,.75)!important;border-radius:10px!important;z-index:99999!important;transition:box-shadow .12s ease!important;}*:focus:not(input):not(textarea):not(.'+FC+'){outline:none!important;}';
     (document.head||document.documentElement).appendChild(s);
+  }
+
+  function clearAllFocusClasses(exceptEl){
+    try{ const prevs=document.querySelectorAll('.'+FC); for(const el of prevs){ if(el!==exceptEl) el.classList.remove(FC); } }catch(_){}
   }
 
   function isJunkLink(e){
@@ -758,20 +780,19 @@ public sealed class WebViewHost : UserControl, IDisposable
     return st.display==='inline' || r.height<24;
   }
 
-  function isVisible(e, allowOffscreenX){
+  function isVisible(e){
     if(!e||!e.isConnected) return false;
     if(isJunkLink(e)) return false;
     const st=getComputedStyle(e);
     if(st.display==='none'||st.visibility==='hidden'||parseFloat(st.opacity)<0.08||st.pointerEvents==='none') return false;
     const r=e.getBoundingClientRect();
     if(r.width<20||r.height<20) return false;
-    const xm=allowOffscreenX?520:2;
-    if(r.right<=-xm||r.left>=innerWidth+xm||r.bottom<=-140||r.top>=innerHeight+220) return false;
+    if(r.right<=12||r.left>=innerWidth-12||r.bottom<=-120||r.top>=innerHeight+200) return false;
     return true;
   }
 
   function getScope(){
-    const sels='[role=dialog],[aria-modal=true],.previewModal--wrapper,.previewModal--container,.detail-modal,[data-testid=modal],[data-uia=previewModal]';
+    const sels='[role=dialog],[aria-modal=true],.previewModal--wrapper,.previewModal--container,.detail-modal,[data-testid=modal],[data-uia=previewModal],[data-uia*=episode-list i],[data-uia*=episodes-modal i],.watch-video--episodes-container,[data-testid*=episode-list i],[class*=EpisodeList i]';
     const ms=Array.from(document.querySelectorAll(sels)).filter(m=>{
       if(!m.isConnected) return false;
       const st=getComputedStyle(m);
@@ -789,7 +810,7 @@ public sealed class WebViewHost : UserControl, IDisposable
       return best;
     }
     const closeBtn=document.querySelector('button[aria-label*=close i],button[aria-label*=fechar i],[data-testid*=close i]');
-    if(closeBtn && isVisible(closeBtn,false)){
+    if(closeBtn && isVisible(closeBtn)){
       let p=closeBtn.parentElement;
       while(p && p!==document.body && p!==document.documentElement){
         const r=p.getBoundingClientRect();
@@ -815,7 +836,7 @@ public sealed class WebViewHost : UserControl, IDisposable
     return window;
   }
 
-  function getFocusable(allowOffscreenX){
+  function getFocusable(){
     const sc=getScope();
     const sel=[
       'button:not([disabled])',
@@ -833,10 +854,12 @@ public sealed class WebViewHost : UserControl, IDisposable
       '.titleCardList--container',
       '.episodeSelector-container .titleCard-imageWrapper',
       '[data-uia*=episode i] a',
+      '[data-uia*=episode-item i]',
       '[class*=episode i] a',
+      '[class*=episode-row i]',
       '[tabindex=""0""]'
     ].join(',');
-    const raw=Array.from(sc.querySelectorAll(sel)).filter(e=>isVisible(e,!!allowOffscreenX));
+    const raw=Array.from(sc.querySelectorAll(sel)).filter(isVisible);
     const out=[];
     for(const e of raw){
       const r=e.getBoundingClientRect();
@@ -848,7 +871,7 @@ public sealed class WebViewHost : UserControl, IDisposable
         const ix=Math.max(0,Math.min(r.right,or.right)-Math.max(r.left,or.left));
         const iy=Math.max(0,Math.min(r.bottom,or.bottom)-Math.max(r.top,or.top));
         const minArea=Math.min(r.width*r.height,or.width*or.height);
-        return minArea>0 && (ix*iy)/minArea>0.6;
+        return minArea>0 && (ix*iy)/minArea>0.55;
       });
       if(!dup) out.push(e);
     }
@@ -857,23 +880,31 @@ public sealed class WebViewHost : UserControl, IDisposable
 
   function setFocus(e){
     if(!e) return;
-    if(cur && cur!==e) cur.classList.remove(FC);
-    cur=e;
     inj();
+    clearAllFocusClasses(e);
+    cur=e;
     cur.classList.add(FC);
+    if(document.activeElement && document.activeElement!==cur && document.activeElement!==document.body){
+      try{ document.activeElement.blur(); }catch(_){}
+    }
     try{ cur.focus({preventScroll:true}); }catch(_){}
-    try{ cur.scrollIntoView({behavior:'instant',block:'nearest',inline:'center'}); }catch(_){
-      try{ cur.scrollIntoView({behavior:'instant',block:'nearest',inline:'nearest'}); }catch(__){}
+    const r=cur.getBoundingClientRect();
+    if(r.top<70 || r.bottom>innerHeight-50){
+      try{ cur.scrollIntoView({behavior:'smooth',block:'center',inline:'nearest'}); }catch(_){
+        try{ cur.scrollIntoView({block:'nearest',inline:'nearest'}); }catch(__){}
+      }
     }
   }
 
   function ensureFocus(){
     const sc=getScope();
-    if(cur && isVisible(cur,false) && (sc===document || sc.contains(cur))){
+    if(cur && isVisible(cur) && (sc===document || sc.contains(cur))){
+      clearAllFocusClasses(cur);
+      if(!cur.classList.contains(FC)) cur.classList.add(FC);
       const cr=cur.getBoundingClientRect();
       if(cr.bottom>0 && cr.top<innerHeight && cr.right>0 && cr.left<innerWidth) return cur;
     }
-    const c=getFocusable(false);
+    const c=getFocusable();
     if(!c.length) return null;
     const pri=c.find(e=>/continuar|assistir|play|reproduzir/i.test((e.innerText||e.getAttribute('aria-label')||'')));
     setFocus(pri||c[0]);
@@ -884,25 +915,25 @@ public sealed class WebViewHost : UserControl, IDisposable
     const cx=cr.left+cr.width/2, cy=cr.top+cr.height/2;
     const ex=r.left+r.width/2, ey=r.top+r.height/2;
     if(dir==='RIGHT'){
-      if(ex <= cx + 8) return null;
+      if(ex <= cx + 10) return null;
       const gap=r.left - cr.right;
       const yOverlap=Math.min(cr.bottom,r.bottom)-Math.max(cr.top,r.top);
       const maxH=Math.max(cr.height,r.height);
-      const sameBand=yOverlap>Math.min(cr.height,r.height)*0.2 || Math.abs(ey-cy)<=maxH*0.65;
+      const sameBand=yOverlap>Math.min(cr.height,r.height)*0.25 || Math.abs(ey-cy)<=maxH*0.55;
       const perp=yOverlap>0 ? Math.abs(ey-cy)*0.25 : Math.min(Math.abs(r.top-cr.bottom), Math.abs(cr.top-r.bottom));
       return { primary: Math.max(0, gap >= -16 ? gap : ex-cx), perp, sameBand };
     }
     if(dir==='LEFT'){
-      if(ex >= cx - 8) return null;
+      if(ex >= cx - 10) return null;
       const gap=cr.left - r.right;
       const yOverlap=Math.min(cr.bottom,r.bottom)-Math.max(cr.top,r.top);
       const maxH=Math.max(cr.height,r.height);
-      const sameBand=yOverlap>Math.min(cr.height,r.height)*0.2 || Math.abs(ey-cy)<=maxH*0.65;
+      const sameBand=yOverlap>Math.min(cr.height,r.height)*0.25 || Math.abs(ey-cy)<=maxH*0.55;
       const perp=yOverlap>0 ? Math.abs(ey-cy)*0.25 : Math.min(Math.abs(r.top-cr.bottom), Math.abs(cr.top-r.bottom));
       return { primary: Math.max(0, gap >= -16 ? gap : cx-ex), perp, sameBand };
     }
     if(dir==='DOWN'){
-      if(ey <= cy + 8) return null;
+      if(ey <= cy + 10) return null;
       const gap=r.top - cr.bottom;
       const xOverlap=Math.min(cr.right,r.right)-Math.max(cr.left,r.left);
       const maxW=Math.max(cr.width,r.width);
@@ -911,7 +942,7 @@ public sealed class WebViewHost : UserControl, IDisposable
       return { primary: Math.max(0, gap >= -16 ? gap : ey-cy), perp, sameBand };
     }
     if(dir==='UP'){
-      if(ey >= cy - 8) return null;
+      if(ey >= cy - 10) return null;
       const gap=cr.top - r.bottom;
       const xOverlap=Math.min(cr.right,r.right)-Math.max(cr.left,r.left);
       const maxW=Math.max(cr.width,r.width);
@@ -923,7 +954,8 @@ public sealed class WebViewHost : UserControl, IDisposable
   }
 
   function triggerCarouselBtn(el, dir){
-    const sel = dir==='RIGHT'
+    const isR=(dir==='RIGHT');
+    const sel = isR
       ? '.handleNext,[data-uia*=""next"" i],[data-testid*=""next"" i],[data-testid*=""right"" i],button[aria-label*=""próximo"" i],button[aria-label*=""next"" i],button[aria-label*=""mais títulos"" i],button[aria-label*=""see more"" i]'
       : '.handlePrev,[data-uia*=""prev"" i],[data-testid*=""prev"" i],[data-testid*=""left"" i],button[aria-label*=""anterior"" i],button[aria-label*=""prev"" i]';
     let p=el.parentElement;
@@ -931,7 +963,20 @@ public sealed class WebViewHost : UserControl, IDisposable
       const btn=p.querySelector(sel);
       if(btn && btn!==el){
         const br=btn.getBoundingClientRect();
-        if(br.width>0 && br.height>0){ try{ btn.click(); }catch(_){} return true; }
+        if(br.width>0 && br.height>0){
+          const rowTop=el.getBoundingClientRect().top;
+          try{ btn.click(); }catch(_){}
+          setTimeout(()=>{
+            try{
+              const items=getFocusable().filter(x=>Math.abs(x.getBoundingClientRect().top-rowTop)<90);
+              if(items.length){
+                items.sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left);
+                setFocus(isR ? items[0] : items[items.length-1]);
+              }
+            }catch(_){}
+          },380);
+          return true;
+        }
       }
       p=p.parentElement;
     }
@@ -943,7 +988,7 @@ public sealed class WebViewHost : UserControl, IDisposable
     if(!c) return false;
     const cr=c.getBoundingClientRect();
     const isH=(dir==='LEFT'||dir==='RIGHT');
-    const items=getFocusable(isH);
+    const items=getFocusable();
     let bestSame=null, bestSameScore=Infinity;
     let bestAny=null, bestAnyScore=Infinity;
 
@@ -982,7 +1027,6 @@ public sealed class WebViewHost : UserControl, IDisposable
   function getClickPoint(){
     const e=ensureFocus();
     if(!e) return null;
-    try{ e.scrollIntoView({behavior:'instant',block:'nearest',inline:'nearest'}); }catch(_){}
     const r=e.getBoundingClientRect();
     if(r.width<=0||r.height<=0) return null;
     return { x: Math.round(r.left + r.width/2), y: Math.round(r.top + r.height/2), tag:e.tagName };
@@ -999,14 +1043,13 @@ public sealed class WebViewHost : UserControl, IDisposable
   function beginActivate(){
     const e=ensureFocus();
     if(!e) return null;
-    try{ e.scrollIntoView({behavior:'instant',block:'nearest',inline:'nearest'}); }catch(_){}
     const r=e.getBoundingClientRect();
     if(r.width<=0||r.height<=0) return null;
     return { x: Math.round(r.left + r.width/2), y: Math.round(r.top + r.height/2), tag:e.tagName, fp:activationFingerprint() };
   }
 
   function activationChanged(fp){
-    if(!cur || !cur.isConnected || !isVisible(cur,false)) return true;
+    if(!cur || !cur.isConnected || !isVisible(cur)) return true;
     return activationFingerprint() !== fp;
   }
 
@@ -1090,6 +1133,7 @@ public sealed class WebViewHost : UserControl, IDisposable
             const sc=getScope();
             if(sc!==lastScopeEl){
               lastScopeEl=sc;
+              clearAllFocusClasses(null);
               cur=null;
               ensureFocus();
             }
@@ -1113,6 +1157,6 @@ public sealed class WebViewHost : UserControl, IDisposable
     return { x: Math.round(r.left+r.width/2), y: Math.round(r.top+r.height/2) };
   }
 
-  window.__smartTvSpatialNav={v:7,move,ok,getClickPoint,back,inputText,backspace,enter,ensureFocus,beginActivate,activationChanged,fallbackActivate,isInDialogScope,findClosePoint};
+  window.__smartTvSpatialNav={v:8,move,ok,getClickPoint,back,inputText,backspace,enter,ensureFocus,beginActivate,activationChanged,fallbackActivate,isInDialogScope,findClosePoint};
 })();";
 }

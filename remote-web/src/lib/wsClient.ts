@@ -40,6 +40,7 @@ export class RemoteWsClient {
   private manuallyClosed = false;
   private lastHiddenAt: number | null = null;
   private lastMessageAt = Date.now();
+  private pendingCommands: Array<{ action: RemoteAction; payload?: Record<string, unknown> }> = [];
 
   constructor(callbacks: WsClientCallbacks) {
     this.callbacks = callbacks;
@@ -118,8 +119,13 @@ export class RemoteWsClient {
     action: RemoteAction,
     payload?: Record<string, unknown>
   ): boolean {
-    if (!this.pairing || !this.ws || this.ws.readyState !== WebSocket.OPEN) {
-      return false;
+    if (!this.pairing) return false;
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      // Queue command during brief reconnect so user taps at 0ms still execute
+      if (this.pendingCommands.length < 5) {
+        this.pendingCommands.push({ action, payload });
+      }
+      return true;
     }
     const msg: PhoneToRelayMessage = {
       type: "REMOTE_CMD",
@@ -345,6 +351,12 @@ export class RemoteWsClient {
           this.callbacks.onTvState(msg.state);
         } else if (msg.tvName) {
           this.callbacks.onTvState({ tvName: msg.tvName });
+        }
+        if (this.pendingCommands.length > 0) {
+          const queued = this.pendingCommands.splice(0);
+          for (const cmd of queued) {
+            this.sendCommand(cmd.action, cmd.payload);
+          }
         }
         break;
       }

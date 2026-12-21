@@ -36,10 +36,24 @@ public partial class App : System.Windows.Application
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
         UpdateService.CleanupOldBinaryIfPresent(e.Args);
-        WasJustUpdated = e.Args.Any(a => string.Equals(a, "--updated", StringComparison.OrdinalIgnoreCase));
+        bool isUpdatedLaunch = e.Args.Any(a => string.Equals(a, "--updated", StringComparison.OrdinalIgnoreCase));
+        WasJustUpdated = isUpdatedLaunch;
         bool startInBackground = e.Args.Any(a => string.Equals(a, "--background", StringComparison.OrdinalIgnoreCase));
 
-        _singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out bool createdNew);
+        bool createdNew = false;
+        int mutexAttempts = isUpdatedLaunch ? 25 : 1;
+        for (int i = 0; i < mutexAttempts; i++)
+        {
+            _singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out createdNew);
+            if (createdNew) break;
+            if (i < mutexAttempts - 1)
+            {
+                _singleInstanceMutex.Dispose();
+                _singleInstanceMutex = null;
+                Thread.Sleep(200);
+            }
+        }
+
         if (!createdNew)
         {
             // Signal the already-running background/tray instance to open its window immediately

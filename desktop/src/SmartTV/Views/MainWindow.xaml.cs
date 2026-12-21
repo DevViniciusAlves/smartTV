@@ -109,6 +109,12 @@ public partial class MainWindow : Window
 
         if (_wasJustUpdated)
         {
+            Show();
+            if (WindowState == WindowState.Minimized)
+                WindowState = WindowState.Maximized;
+            Activate();
+            Topmost = true;
+            Topmost = false;
             _hud.ShowToast($"Atualizado para v{UpdateService.CurrentVersionString}!", "success");
         }
 

@@ -256,7 +256,7 @@ function ControleContent() {
     );
   }
 
-  const controlsDisabled = status !== "CONNECTED";
+  const controlsDisabled = status === "DISCONNECTED" || status === "TV_OFFLINE";
 
   return (
     <main className="mx-auto flex h-[100dvh] max-h-[100dvh] w-full max-w-md flex-col justify-between gap-2 overflow-hidden bg-remote-bg px-3.5 pt-[max(0.65rem,env(safe-area-inset-top))] pb-[max(0.65rem,env(safe-area-inset-bottom))]">
