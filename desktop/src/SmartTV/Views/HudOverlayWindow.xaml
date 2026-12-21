@@ -11,14 +11,6 @@
         ResizeMode="NoResize">
 
     <Grid>
-        <!-- Brightness Dim Layer: escurece a janela principal quando o
-             monitor nao aceita brilho real via DDC/CI. Fica abaixo dos
-             OSDs/toasts para continuar legivel, e nao bloqueia cliques. -->
-        <Border x:Name="BrightnessDimLayer"
-                Background="Black"
-                Opacity="0"
-                IsHitTestVisible="False"/>
-
         <!-- Fullscreen Transition / Saving / Exiting Overlay -->
         <Border x:Name="TransitionOverlay"
                 IsHitTestVisible="False"

@@ -59,7 +59,7 @@
       "PAIR_REJECTED { type, tvId, phoneId, reason }",
       "AUTH_OK { type, tvId, phoneId, state }",
       "AUTH_FAILED { type, tvId, phoneId, reason }",
-      "TV_STATE { type, tvId, state: { volume, brightness, muted, activeStream, currentView, inputLocked, tvName, appVersion, macAddress, audioOutputs?, shutdownTimerMinutes } }",
+      "TV_STATE { type, tvId, state: { volume, brightness, monitors?, selectedMonitorIndex?, muted, activeStream, currentView, inputLocked, tvName, appVersion, macAddress, audioOutputs?, shutdownTimerMinutes } }",
       "TV_FEEDBACK { type, tvId, kind, message }",
       "TV_OFFLINE { type, tvId }"
     ],
@@ -109,6 +109,7 @@
     "MUTE",
     "SET_VOLUME",
     "SET_BRIGHTNESS",
+    "SET_MONITOR",
     "OPEN_STREAM",
     "TEXT_INPUT",
     "KEY_BACKSPACE",
@@ -134,8 +135,9 @@
     "SET_AUDIO_OUTPUT payload: { deviceId }"
   ],
   "brightness": [
-    "SET_BRIGHTNESS payload: { brightness: 0-100 } — desktop applies via DDC/CI when the monitor supports it, otherwise via a dim overlay over the SmartTV window",
-    "TV_STATE.state.brightness mirrors the applied brightness (0-100) so the phone slider stays in sync"
+    "SET_BRIGHTNESS payload: { brightness: 0-100, monitorIndex? } — per-monitor level; desktop applies via DDC/CI (verified by readback) when that display supports it, otherwise via a click-through dim overlay over that monitor only",
+    "SET_MONITOR payload: { monitorIndex } — selects which display the phone slider edits; each display keeps its own level",
+    "TV_STATE.state.brightness mirrors the selected monitor's level; TV_STATE.state.monitors lists every active display { index, name, isPrimary, brightness } and selectedMonitorIndex says which one the slider edits"
   ],
   "playerAndMouse": [
     "LEFT/RIGHT seek -10s/+10s (cumulative) while a large unmuted player video is active; otherwise spatial navigation",

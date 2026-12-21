@@ -84,6 +84,7 @@ public partial class HudOverlayWindow : Window
         {
             try
             {
+                BringToFront();
                 int clamped = Math.Clamp(volume, 0, 100);
                 VolumeValueText.Text = muted ? "0" : clamped.ToString();
                 VolumeIconText.Text = muted || clamped == 0 ? "🔇" : (clamped < 35 ? "🔈" : (clamped < 70 ? "🔉" : "🔊"));
@@ -100,24 +101,24 @@ public partial class HudOverlayWindow : Window
         });
     }
 
-    /// <summary>
-    /// Applies (or clears) the dim overlay. Brightness 100 always means no dim;
-    /// lower values darken proportionally (capped so content stays visible).
-    /// </summary>
-    public void SetBrightnessDim(int brightness, bool usingOverlayFallback)
+    // The per-monitor dim windows are topmost; HUD elements must come back
+    // above them whenever something is shown, or they'd be darkened too.
+    private void BringToFront()
     {
-        Dispatcher.BeginInvoke(() =>
+        try
         {
-            try
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
             {
-                int clamped = Math.Clamp(brightness, 0, 100);
-                BrightnessDimLayer.Opacity = usingOverlayFallback
-                    ? (100 - clamped) / 100.0 * 0.85
-                    : 0;
+                // HWND_TOPMOST = -1; SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE = 0x13
+                SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x13);
             }
-            catch { }
-        });
+        }
+        catch { }
     }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
 
     public void ShowBrightness(int brightness)
     {
@@ -125,6 +126,7 @@ public partial class HudOverlayWindow : Window
         {
             try
             {
+                BringToFront();
                 int clamped = Math.Clamp(brightness, 0, 100);
                 BrightnessValueText.Text = clamped.ToString();
                 BrightnessIconText.Text = clamped == 0 ? "🌑" : (clamped < 35 ? "🔅" : (clamped < 70 ? "🔆" : "☀️"));
@@ -145,6 +147,7 @@ public partial class HudOverlayWindow : Window
         {
             try
             {
+                BringToFront();
                 ToastText.Text = message;
                 Color accent = kind switch
                 {
@@ -171,6 +174,7 @@ public partial class HudOverlayWindow : Window
         {
             try
             {
+                BringToFront();
                 TransitionTitleText.Text = title;
                 TransitionSubtitleText.Text = subtitle;
                 TransitionSubtitleText.Visibility = string.IsNullOrWhiteSpace(subtitle)
@@ -200,6 +204,7 @@ public partial class HudOverlayWindow : Window
         {
             try
             {
+                BringToFront();
                 if (QuickMenuBar.Visibility == Visibility.Visible)
                 {
                     QuickMenuBar.Visibility = Visibility.Collapsed;

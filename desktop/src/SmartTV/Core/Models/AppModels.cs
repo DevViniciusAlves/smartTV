@@ -34,6 +34,13 @@ public sealed class TvStateSnapshot
     [JsonPropertyName("brightness")]
     public int Brightness { get; set; } = 100;
 
+    /// <summary>Active displays with their own brightness levels (phone picker).</summary>
+    [JsonPropertyName("monitors")]
+    public List<MonitorStateSnapshot> Monitors { get; set; } = new();
+
+    [JsonPropertyName("selectedMonitorIndex")]
+    public int SelectedMonitorIndex { get; set; }
+
     [JsonPropertyName("muted")]
     public bool Muted { get; set; }
 
@@ -109,6 +116,22 @@ public sealed class PairedDevice
     public DateTime LastSeenUtc { get; set; } = DateTime.UtcNow;
 }
 
+/// <summary>One display inside <see cref="TvStateSnapshot"/> (index, name, level).</summary>
+public sealed class MonitorStateSnapshot
+{
+    [JsonPropertyName("index")]
+    public int Index { get; set; }
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    [JsonPropertyName("isPrimary")]
+    public bool IsPrimary { get; set; }
+
+    [JsonPropertyName("brightness")]
+    public int Brightness { get; set; } = 100;
+}
+
 /// <summary>
 /// User-configurable application settings persisted to %LocalAppData%\SmartTV\settings.json.
 /// </summary>
@@ -119,6 +142,8 @@ public sealed class AppSettings
     public bool AutoLockInputOnRemote { get; set; } = true;
     public int VolumeStep { get; set; } = 5;
     public int Brightness { get; set; } = 100;
+    /// <summary>Per-monitor brightness levels by monitor index (enumeration order).</summary>
+    public System.Collections.Generic.Dictionary<int, int> MonitorBrightness { get; set; } = new();
     public bool StartWithWindows { get; set; } = true;
     public int MonitorIndex { get; set; } = 0;
     public bool AutoCheckUpdates { get; set; } = true;

@@ -73,8 +73,12 @@ public partial class App : System.Windows.Application
         TrayStartupService.ApplyStartupRegistration(Storage.Settings.StartWithWindows);
 
         VolumeService = new VolumeService();
-        BrightnessService = new BrightnessService(Storage.Settings.Brightness);
+        BrightnessService = new BrightnessService(
+            Storage.Settings.Brightness,
+            Storage.Settings.MonitorIndex,
+            Storage.Settings.MonitorBrightness);
         BrightnessService.BrightnessChanged += OnBrightnessChanged;
+        BrightnessService.MonitorsChanged += OnMonitorsChangedForRelay;
         _ = Task.Run(() => BrightnessService.Initialize());
         InputLockService = new InputLockService();
         PairingService = new PairingService();
@@ -180,6 +184,14 @@ public partial class App : System.Windows.Application
         {
             Volume = VolumeService.Volume,
             Brightness = BrightnessService.Brightness,
+            Monitors = BrightnessService.Monitors.Select(m => new MonitorStateSnapshot
+            {
+                Index = m.Index,
+                Name = m.Name,
+                IsPrimary = m.IsPrimary,
+                Brightness = BrightnessService.GetMonitorBrightness(m.Index),
+            }).ToList(),
+            SelectedMonitorIndex = BrightnessService.SelectedMonitorIndex,
             Muted = VolumeService.IsMuted,
             ActiveStream = null,
             CurrentView = "home",
@@ -199,7 +211,7 @@ public partial class App : System.Windows.Application
     // Persists the brightness (debounced, since the phone slider fires many
     // values) and, with no window open, also syncs it to connected phones.
     // With a window open, MainWindow's own handler syncs the state.
-    private void OnBrightnessChanged(int brightness, bool usingOverlayFallback)
+    private void OnBrightnessChanged(int monitorIndex, int brightness, bool usingOverlayFallback)
     {
         var previous = Interlocked.Exchange(ref _brightnessSaveTimer, null);
         previous?.Dispose();
@@ -212,6 +224,9 @@ public partial class App : System.Windows.Application
                     try
                     {
                         Storage.Settings.Brightness = BrightnessService.Brightness;
+                        Storage.Settings.MonitorBrightness =
+                            new System.Collections.Generic.Dictionary<int, int>(BrightnessService.BrightnessByMonitor);
+                        Storage.Settings.MonitorIndex = BrightnessService.SelectedMonitorIndex;
                         Storage.SaveSettings();
                     }
                     catch { }
@@ -220,6 +235,12 @@ public partial class App : System.Windows.Application
             catch { }
         }, null, TimeSpan.FromMilliseconds(700), Timeout.InfiniteTimeSpan);
 
+        if (_mainWindow != null) return;
+        _ = RelayClient.SendStateAsync(BuildStateSnapshotForRelay());
+    }
+
+    private void OnMonitorsChangedForRelay()
+    {
         if (_mainWindow != null) return;
         _ = RelayClient.SendStateAsync(BuildStateSnapshotForRelay());
     }
@@ -255,7 +276,15 @@ public partial class App : System.Windows.Application
             case "SET_BRIGHTNESS":
                 if (args.GetPayloadInt("brightness") is int brightness)
                 {
-                    BrightnessService.SetBrightness(brightness);
+                    int monitorIndex = args.GetPayloadInt("monitorIndex")
+                        ?? BrightnessService.SelectedMonitorIndex;
+                    BrightnessService.SetBrightness(monitorIndex, brightness);
+                }
+                return;
+            case "SET_MONITOR":
+                if (args.GetPayloadInt("monitorIndex") is int selectedIndex)
+                {
+                    BrightnessService.SelectMonitor(selectedIndex);
                 }
                 return;
             case "LIST_AUDIO_OUTPUTS":

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -27,6 +28,7 @@ public partial class MainWindow : Window
     private readonly bool _wasJustUpdated;
 
     private readonly HudOverlayWindow _hud;
+    private readonly List<BrightnessDimWindow> _dimWindows = new();
     private readonly DispatcherTimer _clockTimer;
     private readonly DispatcherTimer _playerStateTimer;
     private readonly List<Button> _streamButtons = new();
@@ -96,7 +98,7 @@ public partial class MainWindow : Window
         _hud.Owner = this;
         _hud.SyncBounds(this);
         _hud.Show();
-        _hud.SetBrightnessDim(_brightnessService.Brightness, _brightnessService.UsingOverlayFallback);
+        RebuildDimWindows();
 
         SplashStatusText.Text = "Iniciando SmartTV...";
         await Task.Delay(350);
@@ -215,6 +217,7 @@ public partial class MainWindow : Window
         _playerStateTimer.Stop();
         _inputLockService.Unlock("Encerrando aplicativo");
         try { _hud.Close(); } catch { }
+        CloseDimWindows();
         try { WebViewHost.Dispose(); } catch { }
         _ = Task.Run(() => { try { _relayClient.Dispose(); } catch { } });
     }
@@ -525,10 +528,19 @@ public partial class MainWindow : Window
             _ = _relayClient.SendStateAsync(BuildStateSnapshot());
         });
 
-        _brightnessService.BrightnessChanged += (brightness, usingOverlay) => Dispatcher.Invoke(() =>
+        _brightnessService.BrightnessChanged += (monitorIndex, brightness, usingOverlay) => Dispatcher.Invoke(() =>
         {
-            _hud.SetBrightnessDim(brightness, usingOverlay);
-            _hud.ShowBrightness(brightness);
+            ApplyDimForMonitor(monitorIndex, brightness, usingOverlay);
+            if (monitorIndex == _brightnessService.SelectedMonitorIndex)
+            {
+                _hud.ShowBrightness(brightness);
+            }
+            _ = _relayClient.SendStateAsync(BuildStateSnapshot());
+        });
+
+        _brightnessService.MonitorsChanged += () => Dispatcher.Invoke(() =>
+        {
+            RebuildDimWindows();
             _ = _relayClient.SendStateAsync(BuildStateSnapshot());
         });
 
@@ -537,6 +549,12 @@ public partial class MainWindow : Window
             LockIndicatorText.Text = locked ? "Modo Controle Ativo (Mouse/Teclado bloqueados)" : "";
             _hud.ShowToast(locked ? "Modo Controle Ativo — Mouse e teclado desativados" : reason, locked ? "info" : "success");
             _ = WebViewHost.SetCursorHiddenAsync(locked);
+            // CSS cursor:none only covers the web page. Also hide the real OS
+            // cursor (ShowCursor counter) and WPF override cursor so the
+            // pointer truly disappears everywhere in the app while locked —
+            // no semi-visible arrow toggling on edges/HUD/home shell.
+            Mouse.OverrideCursor = locked ? Cursors.None : null;
+            SetSystemCursorHidden(locked);
             _ = _relayClient.SendStateAsync(BuildStateSnapshot());
         });
 
@@ -587,12 +605,66 @@ public partial class MainWindow : Window
         });
     }
 
+    // ---- Per-monitor dim windows (one per display, rebuilt on display changes) ----
+
+    private void RebuildDimWindows()
+    {
+        CloseDimWindows();
+
+        var monitors = _brightnessService.Monitors;
+        for (int i = 0; i < monitors.Count; i++)
+        {
+            _dimWindows.Add(new BrightnessDimWindow());
+        }
+
+        RefreshDimWindows();
+    }
+
+    private void RefreshDimWindows()
+    {
+        var monitors = _brightnessService.Monitors;
+        for (int i = 0; i < monitors.Count && i < _dimWindows.Count; i++)
+        {
+            ApplyDimForMonitor(i, _brightnessService.GetMonitorBrightness(i), _brightnessService.IsMonitorUsingOverlay(i));
+        }
+    }
+
+    private void ApplyDimForMonitor(int monitorIndex, int brightness, bool usingOverlay)
+    {
+        if (monitorIndex < 0 || monitorIndex >= _dimWindows.Count)
+            return;
+
+        var monitors = _brightnessService.Monitors;
+        if (monitorIndex >= monitors.Count)
+            return;
+
+        var b = monitors[monitorIndex].Bounds;
+        _dimWindows[monitorIndex].Apply(new Rect(b.X, b.Y, b.Width, b.Height), brightness, usingOverlay);
+    }
+
+    private void CloseDimWindows()
+    {
+        foreach (var dimWindow in _dimWindows)
+        {
+            try { dimWindow.Close(); } catch { }
+        }
+        _dimWindows.Clear();
+    }
+
     internal TvStateSnapshot BuildStateSnapshot()
     {
         return new TvStateSnapshot
         {
             Volume = _volumeService.Volume,
             Brightness = _brightnessService.Brightness,
+            Monitors = _brightnessService.Monitors.Select(m => new MonitorStateSnapshot
+            {
+                Index = m.Index,
+                Name = m.Name,
+                IsPrimary = m.IsPrimary,
+                Brightness = _brightnessService.GetMonitorBrightness(m.Index),
+            }).ToList(),
+            SelectedMonitorIndex = _brightnessService.SelectedMonitorIndex,
             Muted = _volumeService.IsMuted,
             ActiveStream = _activeStream?.Id,
             CurrentView = _currentView,
@@ -736,7 +808,15 @@ public partial class MainWindow : Window
             case "SET_BRIGHTNESS":
                 if (args.GetPayloadInt("brightness") is int brightness)
                 {
-                    _brightnessService.SetBrightness(brightness);
+                    int monitorIndex = args.GetPayloadInt("monitorIndex")
+                        ?? _brightnessService.SelectedMonitorIndex;
+                    _brightnessService.SetBrightness(monitorIndex, brightness);
+                }
+                return;
+            case "SET_MONITOR":
+                if (args.GetPayloadInt("monitorIndex") is int selectedIndex)
+                {
+                    _brightnessService.SelectMonitor(selectedIndex);
                 }
                 return;
             case "TOGGLE_INPUT_LOCK":
@@ -1404,4 +1484,23 @@ public partial class MainWindow : Window
         Application.Current.Shutdown(0);
         Environment.Exit(0);
     }
+
+    /// <summary>
+    /// Shows/hides the real OS cursor via ShowCursor's internal counter
+    /// (screen-wide, works outside WebView too).
+    /// </summary>
+    private void SetSystemCursorHidden(bool hidden)
+    {
+        if (hidden)
+        {
+            while (ShowCursor(false) >= 0) { }
+        }
+        else
+        {
+            while (ShowCursor(true) < 0) { }
+        }
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern int ShowCursor([MarshalAs(UnmanagedType.Bool)] bool bShow);
 }

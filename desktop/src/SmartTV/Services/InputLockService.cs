@@ -6,31 +6,21 @@ using System.Threading;
 namespace SmartTV.Services;
 
 /// <summary>
-/// Intercepts physical keyboard and mouse input via Win32 WH_KEYBOARD_LL and WH_MOUSE_LL hooks
-/// when locked and the SmartTV window is in the foreground.
-/// Injected events (LLKHF_INJECTED / LLMHF_INJECTED) are always allowed through.
-/// Emergency unlock: hold ESC for 3 seconds OR press Ctrl + Shift + Alt + U.
+/// Hard-locks physical keyboard and mouse while the phone remote is in use
+/// (WH_KEYBOARD_LL / WH_MOUSE_LL): while locked and SmartTV is foreground,
+/// physical events are swallowed (return 1) so they neither move the cursor
+/// nor reach the app. The first physical touch hands control back to the PC
+/// (Unlock) but that triggering event is still swallowed — it never leaks
+/// into the app. Injected events (phone touchpad via SendInput,
+/// LLKHF_INJECTED / LLMHF_INJECTED) always pass through.
 /// </summary>
 public sealed class InputLockService : IDisposable
 {
     private const int WH_KEYBOARD_LL = 13;
     private const int WH_MOUSE_LL = 14;
 
-    private const int WM_KEYDOWN = 0x0100;
-    private const int WM_KEYUP = 0x0101;
-    private const int WM_SYSKEYDOWN = 0x0104;
-    private const int WM_SYSKEYUP = 0x0105;
-
     private const uint LLKHF_INJECTED = 0x00000010;
     private const uint LLMHF_INJECTED = 0x00000001;
-
-    private const int VK_ESCAPE = 0x1B;
-    private const int VK_CONTROL = 0x11;
-    private const int VK_SHIFT = 0x10;
-    private const int VK_MENU = 0x12; // Alt
-    private const int VK_U = 0x55;
-
-    private static readonly TimeSpan EmergencyEscHoldDuration = TimeSpan.FromSeconds(3);
 
     private delegate IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam);
 
@@ -43,7 +33,6 @@ public sealed class InputLockService : IDisposable
     private IntPtr _targetWindowHandle = IntPtr.Zero;
     private readonly uint _currentProcessId = (uint)Environment.ProcessId;
 
-    private DateTime? _escHeldSinceUtc;
     private bool _isLocked;
     private bool _disposed;
     private bool _hooksInstalled;
@@ -82,7 +71,6 @@ public sealed class InputLockService : IDisposable
             return;
 
         _isLocked = true;
-        _escHeldSinceUtc = null;
         InstallHooks();
         LockStateChanged?.Invoke(true, reason);
     }
@@ -93,7 +81,6 @@ public sealed class InputLockService : IDisposable
             return;
 
         _isLocked = false;
-        _escHeldSinceUtc = null;
         ScheduleUninstallHooks();
         LockStateChanged?.Invoke(false, reason);
     }
@@ -180,16 +167,16 @@ public sealed class InputLockService : IDisposable
             {
                 var hookStruct = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
 
-                // Ignore injected (synthetic/remote) keyboard events.
+                // Injected (synthetic/remote) keyboard events always pass.
                 if ((hookStruct.flags & LLKHF_INJECTED) != 0)
                     return CallNextHookEx(_keyboardHookId, nCode, wParam, lParam);
 
-                var msg = wParam.ToInt32();
-                if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN)
-                {
-                    // Auto-switch back to PC mode as soon as user touches physical keyboard
-                    Unlock("Modo Mouse/Teclado ativo");
-                }
+                // Physical keyboard is dead while locked. The first touch
+                // hands control back to PC mode (any key/message), but the
+                // triggering event itself is swallowed so it never leaks
+                // into the app (no stray typing from the takeover press).
+                Unlock("Modo Mouse/Teclado ativo");
+                return (IntPtr)1;
             }
 
             return CallNextHookEx(_keyboardHookId, nCode, wParam, lParam);
@@ -209,12 +196,16 @@ public sealed class InputLockService : IDisposable
             {
                 var hookStruct = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
 
-                // Ignore injected (synthetic/remote) mouse events.
+                // Injected (phone touchpad via SendInput) mouse events always pass.
                 if ((hookStruct.flags & LLMHF_INJECTED) != 0)
                     return CallNextHookEx(_mouseHookId, nCode, wParam, lParam);
 
-                // Auto-switch back to PC mode as soon as user moves or clicks physical mouse
+                // Physical mouse is dead while locked: swallow the event so
+                // the cursor doesn't jump/move, and hand control back to PC
+                // mode. The next physical events flow normally (hooks are
+                // uninstalled right after this callback returns).
                 Unlock("Modo Mouse/Teclado ativo");
+                return (IntPtr)1;
             }
 
             return CallNextHookEx(_mouseHookId, nCode, wParam, lParam);
@@ -223,13 +214,6 @@ public sealed class InputLockService : IDisposable
         {
             _inHookCallback = false;
         }
-    }
-
-    private static bool IsEmergencyComboPressed()
-    {
-        return (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0 &&
-               (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0 &&
-               (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
     }
 
     public void Dispose()
@@ -285,7 +269,4 @@ public sealed class InputLockService : IDisposable
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
-
-    [DllImport("user32.dll")]
-    private static extern short GetAsyncKeyState(int vKey);
 }

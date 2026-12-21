@@ -8,10 +8,11 @@ import React, {
   useCallback,
 } from "react";
 import { useSearchParams } from "next/navigation";
-import { Keyboard, MousePointer2, X, Lock, ShieldCheck, ArrowLeft, Home, Menu, Sun, SunDim } from "lucide-react";
+import { Keyboard, MousePointer2, X, Lock, ShieldCheck, ArrowLeft, Home, Menu, Sun, SunDim, Monitor, ListVideo, RefreshCw, Clock } from "lucide-react";
 import {
   ConnectionStatus,
   DEFAULT_TV_STATE,
+  MonitorInfo,
   RemoteAction,
   StreamApp,
   TvState,
@@ -59,11 +60,14 @@ function ControleContent() {
   const [confirmHomeOpen, setConfirmHomeOpen] = useState(false);
   const [brightnessOpen, setBrightnessOpen] = useState(false);
   const [brightnessValue, setBrightnessValue] = useState(100);
+  const [selectedMonitorIndex, setSelectedMonitorIndex] = useState(0);
+  const [episodesOpen, setEpisodesOpen] = useState(false);
 
   const clientRef = useRef<RemoteWsClient | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const brightnessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const brightnessPendingRef = useRef<number | null>(null);
+  const selectedMonitorIndexRef = useRef(0);
   const autoPairedCodeRef = useRef<string | null>(null);
 
   const showToast = useCallback((message: string) => {
@@ -155,6 +159,12 @@ function ControleContent() {
         ...DEFAULT_TV_STATE,
         tvName: "VINI",
         volume: 41,
+        brightness: 100,
+        monitors: [
+          { index: 0, name: "Monitor 1", isPrimary: true, brightness: 100 },
+          { index: 1, name: "Monitor 2", isPrimary: false, brightness: 65 },
+        ],
+        selectedMonitorIndex: 0,
         activeStream: "netflix",
         inputLocked: true,
         playerActive: true,
@@ -238,7 +248,10 @@ function ControleContent() {
       brightnessTimerRef.current = null;
     }
     if (brightnessPendingRef.current !== null) {
-      sendAction("SET_BRIGHTNESS", { brightness: brightnessPendingRef.current });
+      sendAction("SET_BRIGHTNESS", {
+        brightness: brightnessPendingRef.current,
+        monitorIndex: selectedMonitorIndexRef.current,
+      });
       brightnessPendingRef.current = null;
     }
   }, [sendAction]);
@@ -261,10 +274,56 @@ function ControleContent() {
     flushBrightness();
   }, [flushBrightness]);
 
+  // Abre o modal de episódios do celular: fecha o painel de episódios na TV
+  // (BACK) e mostra o "modalzinho" de episódios no controle.
+  // Abre o modal de episódios do celular: fecha o painel de episódios na TV
+  // (BACK) e mostra o "modalzinho" de episódios no controle.
+  const handleOpenEpisodes = useCallback(() => {
+    if (status === "DISCONNECTED" || status === "TV_OFFLINE" || !tvState.playerActive)
+      return;
+    sendAction("OPEN_EPISODES");
+    setEpisodesOpen(true);
+  }, [status, tvState.playerActive, sendAction]);
+
+  const handleCloseEpisodes = useCallback(() => {
+    // Fecha o painel de episódios na TV e sai do modo episódios no celular.
+    sendAction("BACK");
+    setEpisodesOpen(false);
+  }, [sendAction]);
+
+  const handleRefreshEpisodes = useCallback(() => {
+    sendAction("OPEN_EPISODES");
+    vibrateEpisodes();
+  }, [sendAction]);
+
+  const vibrateEpisodes = useCallback(() => {
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      try { navigator.vibrate(10); } catch { }
+    }
+  }, []);
+
   const handleOpenBrightness = useCallback(() => {
-    setBrightnessValue(tvState.brightness ?? 100);
+    const index =
+      tvState.selectedMonitorIndex ?? tvState.monitors?.[0]?.index ?? 0;
+    const entry = tvState.monitors?.find((m) => m.index === index);
+    selectedMonitorIndexRef.current = index;
+    setSelectedMonitorIndex(index);
+    setBrightnessValue(entry?.brightness ?? tvState.brightness ?? 100);
     setBrightnessOpen(true);
-  }, [tvState.brightness]);
+  }, [tvState]);
+
+  // Trocou de monitor: entrega o valor pendente do monitor anterior, troca a
+  // seleção (desktop + estado local) e posiciona o slider no nível dele.
+  const handleSelectMonitor = useCallback(
+    (monitor: MonitorInfo) => {
+      flushBrightness();
+      selectedMonitorIndexRef.current = monitor.index;
+      setSelectedMonitorIndex(monitor.index);
+      setBrightnessValue(monitor.brightness ?? 100);
+      sendAction("SET_MONITOR", { monitorIndex: monitor.index });
+    },
+    [flushBrightness, sendAction]
+  );
 
   const handleCloseBrightness = useCallback(() => {
     flushBrightness();
@@ -413,6 +472,7 @@ function ControleContent() {
           muted={tvState.muted}
           playerActive={!!tvState.playerActive}
           disabled={controlsDisabled}
+          onOpenEpisodes={handleOpenEpisodes}
         />
 
         {/* Drawer Triggers: Teclado & Touchpad/PC Lock */}
@@ -549,6 +609,45 @@ function ControleContent() {
               </span>
             </div>
 
+            {tvState.monitors && tvState.monitors.length > 0 && (
+              <div className="mt-4 space-y-1.5">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                  Monitor
+                </p>
+                {tvState.monitors.map((m) => {
+                  const selected = m.index === selectedMonitorIndex;
+                  return (
+                    <button
+                      key={m.index}
+                      type="button"
+                      disabled={controlsDisabled}
+                      onClick={() => handleSelectMonitor(m)}
+                      className={`flex w-full items-center gap-2 rounded-xl border px-3 py-2 text-left active:scale-[0.98] disabled:opacity-40 transition ${
+                        selected
+                          ? "bg-amber-500/15 border-amber-400/50 text-amber-100"
+                          : "bg-remote-elevated border-remote-border text-zinc-300"
+                      }`}
+                    >
+                      <Monitor
+                        className={`h-4 w-4 shrink-0 ${selected ? "text-amber-300" : "text-zinc-400"}`}
+                      />
+                      <span className="min-w-0 flex-1 truncate text-xs font-medium">
+                        {m.name}
+                      </span>
+                      {m.isPrimary && (
+                        <span className="shrink-0 rounded-md bg-remote-surface border border-remote-border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-zinc-400">
+                          Principal
+                        </span>
+                      )}
+                      <span className="shrink-0 text-xs tabular-nums text-zinc-400">
+                        {m.brightness}%
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             <div className="mt-4 flex items-center gap-2.5">
               <SunDim className="h-4 w-4 shrink-0 text-zinc-500" />
               <input
@@ -588,6 +687,74 @@ function ControleContent() {
             >
               Fechar
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Episodes Modal: modo de navegação de episódios no celular */}
+      {episodesOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 px-5 backdrop-blur-sm"
+          onClick={handleCloseEpisodes}
+        >
+          <div
+            className="w-full max-w-xs rounded-2xl bg-remote-surface border border-remote-border p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-2 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ListVideo className="h-5 w-5 text-sky-400" />
+                <h3 className="text-base font-semibold text-white">Episódios</h3>
+              </div>
+              <button
+                type="button"
+                onClick={handleCloseEpisodes}
+                aria-label="Fechar episódios"
+                className="flex h-7 w-7 items-center justify-center rounded-full bg-remote-elevated text-zinc-400 hover:text-white active:scale-95 transition"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mb-3 text-xs text-zinc-400">
+              Lista de episódios da série em reprodução na TV.
+            </div>
+
+            {/* Episode list area (placeholder — desktop opens the panel on the TV player) */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-remote-elevated border border-remote-border text-xs text-zinc-300">
+                <span>Série atual</span>
+                <span className="font-medium">{tvState.activeStream ?? "—"}</span>
+              </div>
+              <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-remote-surface/50 border border-remote-border text-xs text-zinc-500">
+                <span>Próximo episódio</span>
+                <span className="font-medium">S01E02</span>
+              </div>
+            </div>
+
+            <p className="mt-3 text-center text-[11px] leading-relaxed text-zinc-500">
+              O painel de episódios foi aberto na TV. Use as setas do controle
+              para navegar na lista.
+            </p>
+
+            <div className="mt-4 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={handleRefreshEpisodes}
+                className="flex h-9 items-center justify-center gap-1 rounded-xl border px-1.5 text-[11px] font-medium text-sky-300 border-sky-400/50 active:scale-95 transition"
+              >
+                <RefreshCw className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">Atualizar</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCloseEpisodes}
+                className="flex h-9 items-center justify-center gap-1 rounded-xl bg-rose-600 px-1.5 text-[11px] font-medium text-white hover:bg-rose-500 active:scale-95 transition"
+              >
+                <Clock className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">Voltar ao player</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

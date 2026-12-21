@@ -75,6 +75,7 @@ export type RemoteAction =
   | "MUTE"
   | "SET_VOLUME"
   | "SET_BRIGHTNESS"
+  | "SET_MONITOR"
   | "OPEN_STREAM"
   | "TEXT_INPUT"
   | "KEY_BACKSPACE"
@@ -102,10 +103,23 @@ export interface AudioOutput {
   isDefault: boolean;
 }
 
+/** One active display on the PC, for the brightness monitor picker. */
+export interface MonitorInfo {
+  index: number;
+  name: string;
+  isPrimary: boolean;
+  /** That monitor's own brightness level (0–100). */
+  brightness: number;
+}
+
 export interface TvState {
   volume: number;
-  /** Screen brightness 0–100 as applied by the desktop (hardware or overlay dim). */
+  /** Selected monitor's brightness 0–100 as applied by the desktop. */
   brightness?: number;
+  /** Active displays with per-monitor levels (brightness modal picker). */
+  monitors?: MonitorInfo[];
+  /** Index of the monitor the brightness slider edits. */
+  selectedMonitorIndex?: number;
   muted: boolean;
   activeStream: string | null;
   currentView: string;
@@ -125,6 +139,7 @@ export interface TvState {
 export const DEFAULT_TV_STATE: TvState = {
   volume: 50,
   brightness: 100,
+  selectedMonitorIndex: 0,
   muted: false,
   activeStream: null,
   currentView: "home",

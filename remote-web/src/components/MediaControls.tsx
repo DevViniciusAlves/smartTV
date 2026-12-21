@@ -19,6 +19,8 @@ interface MediaControlsProps {
   muted: boolean;
   playerActive?: boolean;
   disabled?: boolean;
+  /** Abre o modal de episódios do celular (envia OPEN_EPISODES na TV e exibe o modal). */
+  onOpenEpisodes?: () => void;
 }
 
 function vibrate(ms = 12): void {
@@ -36,6 +38,7 @@ export function MediaControls({
   muted,
   playerActive = false,
   disabled = false,
+  onOpenEpisodes,
 }: MediaControlsProps) {
   const handleTap = (action: RemoteAction) => () => {
     if (disabled) return;
@@ -100,7 +103,7 @@ export function MediaControls({
           onClick={() => {
             if (episodesDisabled) return;
             vibrate(14);
-            onAction("OPEN_EPISODES");
+            onOpenEpisodes?.();
           }}
           className={`flex h-9 items-center justify-center gap-1 rounded-xl border px-1.5 text-[11px] font-medium shadow-tactile active:scale-95 transition ${
             playerActive && !disabled
