@@ -93,8 +93,10 @@ export type RemoteAction =
   | "SHOW_WINDOW"
   | "SKIP_INTRO"
   | "NEXT_EPISODE"
+  | "PREV_EPISODE"
   | "OPEN_EPISODES"
-  | "EXIT_APP";
+  | "EXIT_APP"
+  | "TOUCHPAD_ACTIVE";
 
 /** A single Windows audio render endpoint, as reported by the desktop. */
 export interface AudioOutput {

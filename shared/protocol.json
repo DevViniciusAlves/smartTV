@@ -127,8 +127,10 @@
     "SHOW_WINDOW",
     "SKIP_INTRO",
     "NEXT_EPISODE",
+    "PREV_EPISODE",
     "OPEN_EPISODES",
-    "EXIT_APP"
+    "EXIT_APP",
+    "TOUCHPAD_ACTIVE"
   ],
   "audioOutputs": [
     "{ id, name, isDefault } — delivered inside TV_STATE.state.audioOutputs, populated on demand by LIST_AUDIO_OUTPUTS",
@@ -141,8 +143,9 @@
   ],
   "playerAndMouse": [
     "LEFT/RIGHT seek -10s/+10s (cumulative) while a large unmuted player video is active; otherwise spatial navigation",
-    "SKIP_INTRO / NEXT_EPISODE click the visible player overlay button by label text (PT/EN/ES), CDP click with .click() fallback",
+    "SKIP_INTRO / NEXT_EPISODE / PREV_EPISODE click the visible player overlay button by label text (PT/EN/ES), CDP click with .click() fallback",
     "SHOW_WINDOW opens/restores the SmartTV window (works from tray background)",
-    "MOUSE_MOVE payload: { dx, dy } relative OS cursor move; MOUSE_CLICK payload: { button: left|right }"
+    "MOUSE_MOVE payload: { dx, dy } relative OS cursor move; MOUSE_CLICK payload: { button: left|right }",
+    "TOUCHPAD_ACTIVE payload: { active: 1|0 } — avisa o desktop quando a gaveta do touchpad do celular é aberta/fechada. Enquanto aberta, o cursor do mouse fica visível na TV; ao fechar, volta ao estado normal (escondido se o input estiver travado pelo controle remoto)."
   ]
 }

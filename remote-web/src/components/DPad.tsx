@@ -31,7 +31,11 @@ export function DPad({ onAction, disabled = false }: DPadProps) {
 
   return (
     <div className="flex flex-1 min-h-0 items-center justify-center select-none">
-      <div className="grid grid-cols-3 place-items-center gap-2">
+      {/* Colunas sized to content (not equal thirds) so the OK column is only
+          as wide as the OK button — that frees up room to push the arrow
+          buttons further apart (bigger gaps = fewer missed taps) without
+          overflowing narrow phones. */}
+      <div className="grid grid-cols-[repeat(3,auto)] place-items-center gap-x-3 gap-y-4 min-[360px]:gap-x-5 min-[360px]:gap-y-5 min-[390px]:gap-y-6 min-[430px]:gap-x-7 min-[430px]:gap-y-7">
         {/* Top-left spacer */}
         <div />
 

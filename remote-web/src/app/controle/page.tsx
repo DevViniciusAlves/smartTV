@@ -8,7 +8,7 @@ import React, {
   useCallback,
 } from "react";
 import { useSearchParams } from "next/navigation";
-import { Keyboard, MousePointer2, X, Lock, ShieldCheck, ArrowLeft, Home, Menu, Sun, SunDim, Monitor, ListVideo, RefreshCw, Clock } from "lucide-react";
+import { Keyboard, MousePointer2, X, Lock, ShieldCheck, ArrowLeft, Home, Menu, Sun, SunDim, Monitor, VolumeX } from "lucide-react";
 import {
   ConnectionStatus,
   DEFAULT_TV_STATE,
@@ -61,7 +61,6 @@ function ControleContent() {
   const [brightnessOpen, setBrightnessOpen] = useState(false);
   const [brightnessValue, setBrightnessValue] = useState(100);
   const [selectedMonitorIndex, setSelectedMonitorIndex] = useState(0);
-  const [episodesOpen, setEpisodesOpen] = useState(false);
 
   const clientRef = useRef<RemoteWsClient | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -274,33 +273,15 @@ function ControleContent() {
     flushBrightness();
   }, [flushBrightness]);
 
-  // Abre o modal de episódios do celular: fecha o painel de episódios na TV
-  // (BACK) e mostra o "modalzinho" de episódios no controle.
-  // Abre o modal de episódios do celular: fecha o painel de episódios na TV
-  // (BACK) e mostra o "modalzinho" de episódios no controle.
+  // Abre o painel de episódios NA TV e libera o controle na hora: sem modal
+  // bloqueando a tela, o usuário navega na lista com as setas/OK do D-Pad
+  // (a TV foca o painel ao abrir). Para fechar o painel, usa o botão Voltar.
   const handleOpenEpisodes = useCallback(() => {
     if (status === "DISCONNECTED" || status === "TV_OFFLINE" || !tvState.playerActive)
       return;
     sendAction("OPEN_EPISODES");
-    setEpisodesOpen(true);
-  }, [status, tvState.playerActive, sendAction]);
-
-  const handleCloseEpisodes = useCallback(() => {
-    // Fecha o painel de episódios na TV e sai do modo episódios no celular.
-    sendAction("BACK");
-    setEpisodesOpen(false);
-  }, [sendAction]);
-
-  const handleRefreshEpisodes = useCallback(() => {
-    sendAction("OPEN_EPISODES");
-    vibrateEpisodes();
-  }, [sendAction]);
-
-  const vibrateEpisodes = useCallback(() => {
-    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-      try { navigator.vibrate(10); } catch { }
-    }
-  }, []);
+    showToast("Episódios abertos na TV — navegue com as setas e o OK");
+  }, [status, tvState.playerActive, sendAction, showToast]);
 
   const handleOpenBrightness = useCallback(() => {
     const index =
@@ -335,6 +316,14 @@ function ControleContent() {
       if (brightnessTimerRef.current) clearTimeout(brightnessTimerRef.current);
     };
   }, []);
+
+  // Abrir a gaveta do touchpad força o cursor do mouse a aparecer na TV para o
+  // usuário enxergar o ponteiro ao mover/clicar pelo celular. Fechando a gaveta,
+  // o cursor volta ao estado normal (escondido se o input do PC estiver travado
+  // pelo controle remoto).
+  useEffect(() => {
+    sendAction("TOUCHPAD_ACTIVE", { active: touchpadOpen ? 1 : 0 });
+  }, [touchpadOpen, sendAction]);
 
   const handleOpenStream = useCallback(
     (stream: StreamApp) => {
@@ -421,8 +410,8 @@ function ControleContent() {
         </div>
       )}
 
-      {/* Navigation Row: Voltar | Início | Menu | Brilho (above D-Pad) */}
-      <div className="grid grid-cols-4 gap-1.5 shrink-0 select-none">
+      {/* Navigation Row: Voltar | Início | Menu | Brilho | Mudo (above D-Pad) */}
+      <div className="grid grid-cols-5 gap-2 shrink-0 select-none">
         <button
           type="button"
           disabled={controlsDisabled}
@@ -430,7 +419,7 @@ function ControleContent() {
           className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-remote-surface border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 disabled:opacity-40 transition"
         >
           <ArrowLeft className="h-3.5 w-3.5 text-zinc-300" />
-          <span>Voltar</span>
+          <span className="truncate">Voltar</span>
         </button>
         <button
           type="button"
@@ -439,7 +428,7 @@ function ControleContent() {
           className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-remote-surface border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 disabled:opacity-40 transition"
         >
           <Home className="h-3.5 w-3.5 text-zinc-300" />
-          <span>Início</span>
+          <span className="truncate">Início</span>
         </button>
         <button
           type="button"
@@ -448,7 +437,7 @@ function ControleContent() {
           className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-remote-surface border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 disabled:opacity-40 transition"
         >
           <Menu className="h-3.5 w-3.5 text-zinc-300" />
-          <span>Menu</span>
+          <span className="truncate">Menu</span>
         </button>
         <button
           type="button"
@@ -456,8 +445,22 @@ function ControleContent() {
           onClick={handleOpenBrightness}
           className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-remote-surface border border-remote-border text-xs font-medium text-zinc-200 shadow-tactile active:scale-95 disabled:opacity-40 transition"
         >
-          <Sun className="h-3.5 w-3.5 text-amber-300" />
-          <span>Brilho</span>
+          <Sun className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+          <span className="truncate">Brilho</span>
+        </button>
+        <button
+          type="button"
+          disabled={controlsDisabled}
+          onClick={() => sendAction("MUTE")}
+          aria-label="Mudo"
+          className={`flex h-9 min-w-0 items-center justify-center gap-1 rounded-xl border text-xs font-medium shadow-tactile active:scale-95 disabled:opacity-40 transition ${
+            tvState.muted
+              ? "bg-rose-500/20 border-rose-500/40 text-rose-200"
+              : "bg-remote-surface border-remote-border text-zinc-200"
+          }`}
+        >
+          <VolumeX className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">Mudo</span>
         </button>
       </div>
 
@@ -469,7 +472,6 @@ function ControleContent() {
         {/* Media, Volume & Utility Controls */}
         <MediaControls
           onAction={sendAction}
-          muted={tvState.muted}
           playerActive={!!tvState.playerActive}
           disabled={controlsDisabled}
           onOpenEpisodes={handleOpenEpisodes}
@@ -687,74 +689,6 @@ function ControleContent() {
             >
               Fechar
             </button>
-          </div>
-        </div>
-      )}
-
-      {/* Episodes Modal: modo de navegação de episódios no celular */}
-      {episodesOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 px-5 backdrop-blur-sm"
-          onClick={handleCloseEpisodes}
-        >
-          <div
-            className="w-full max-w-xs rounded-2xl bg-remote-surface border border-remote-border p-5 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-2 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <ListVideo className="h-5 w-5 text-sky-400" />
-                <h3 className="text-base font-semibold text-white">Episódios</h3>
-              </div>
-              <button
-                type="button"
-                onClick={handleCloseEpisodes}
-                aria-label="Fechar episódios"
-                className="flex h-7 w-7 items-center justify-center rounded-full bg-remote-elevated text-zinc-400 hover:text-white active:scale-95 transition"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="mb-3 text-xs text-zinc-400">
-              Lista de episódios da série em reprodução na TV.
-            </div>
-
-            {/* Episode list area (placeholder — desktop opens the panel on the TV player) */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-remote-elevated border border-remote-border text-xs text-zinc-300">
-                <span>Série atual</span>
-                <span className="font-medium">{tvState.activeStream ?? "—"}</span>
-              </div>
-              <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-remote-surface/50 border border-remote-border text-xs text-zinc-500">
-                <span>Próximo episódio</span>
-                <span className="font-medium">S01E02</span>
-              </div>
-            </div>
-
-            <p className="mt-3 text-center text-[11px] leading-relaxed text-zinc-500">
-              O painel de episódios foi aberto na TV. Use as setas do controle
-              para navegar na lista.
-            </p>
-
-            <div className="mt-4 grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={handleRefreshEpisodes}
-                className="flex h-9 items-center justify-center gap-1 rounded-xl border px-1.5 text-[11px] font-medium text-sky-300 border-sky-400/50 active:scale-95 transition"
-              >
-                <RefreshCw className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">Atualizar</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleCloseEpisodes}
-                className="flex h-9 items-center justify-center gap-1 rounded-xl bg-rose-600 px-1.5 text-[11px] font-medium text-white hover:bg-rose-500 active:scale-95 transition"
-              >
-                <Clock className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">Voltar ao player</span>
-              </button>
-            </div>
           </div>
         </div>
       )}

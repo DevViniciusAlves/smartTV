@@ -40,6 +40,9 @@ public partial class MainWindow : Window
     private bool _isShuttingDown;
     private bool _isApplyingUpdate;
     private bool _playerActive;
+    /// Quando a gaveta do touchpad do celular está aberta, forçamos o cursor a
+    /// ficar visível na TV mesmo com o input do PC travado pelo controle remoto.
+    private bool _touchpadCursorForcedVisible;
 
     public MainWindow(
         LocalStorageService storage,
@@ -548,13 +551,7 @@ public partial class MainWindow : Window
         {
             LockIndicatorText.Text = locked ? "Modo Controle Ativo (Mouse/Teclado bloqueados)" : "";
             _hud.ShowToast(locked ? "Modo Controle Ativo — Mouse e teclado desativados" : reason, locked ? "info" : "success");
-            _ = WebViewHost.SetCursorHiddenAsync(locked);
-            // CSS cursor:none only covers the web page. Also hide the real OS
-            // cursor (ShowCursor counter) and WPF override cursor so the
-            // pointer truly disappears everywhere in the app while locked —
-            // no semi-visible arrow toggling on edges/HUD/home shell.
-            Mouse.OverrideCursor = locked ? Cursors.None : null;
-            SetSystemCursorHidden(locked);
+            ApplyCursorOverride();
             _ = _relayClient.SendStateAsync(BuildStateSnapshot());
         });
 
@@ -990,6 +987,13 @@ public partial class MainWindow : Window
                 return;
             case "MOUSE_CLICK":
                 MouseControlService.Click(args.GetPayloadString("button"));
+                return;
+            case "TOUCHPAD_ACTIVE":
+                // Gaveta do touchpad do celular aberta/fechada: enquanto aberta,
+                // forçamos o cursor a ficar visível na TV; ao fechar, restaura o
+                // estado normal (escondido se o input estiver travado).
+                _touchpadCursorForcedVisible = (args.GetPayloadInt("active") ?? 0) != 0;
+                ApplyCursorOverride();
                 return;
             case "SHOW_WINDOW":
                 if (WindowState == WindowState.Minimized)
@@ -1483,6 +1487,26 @@ public partial class MainWindow : Window
         try { ((App)Application.Current).TrayService?.Dispose(); } catch { }
         Application.Current.Shutdown(0);
         Environment.Exit(0);
+    }
+
+    /// <summary>
+    /// Aplica a visibilidade do cursor do sistema e do WebView. Enquanto a
+    /// gaveta do touchpad do celular está aberta (_touchpadCursorForcedVisible),
+    /// o cursor fica visível para o usuário enxergar o ponteiro ao mover/clicar
+    /// pelo controle — mesmo com o input do PC travado pelo controle remoto, já
+    /// que os eventos do touchpad são injetados via SendInput e contornam o
+    /// bloqueio físico. Ao fechar a gaveta, volta ao estado normal do bloqueio.
+    /// </summary>
+    private void ApplyCursorOverride()
+    {
+        // CSS cursor:none só cobre a página web. Também escondemos o cursor
+        // real do SO (contador ShowCursor) e o override do WPF para o
+        // ponteiro sumir de verdade em toda a app enquanto travado — sem
+        // seta semi-visível piscando em bordas/HUD/shell home.
+        bool hidden = _inputLockService.IsLocked && !_touchpadCursorForcedVisible;
+        _ = WebViewHost.SetCursorHiddenAsync(hidden);
+        Mouse.OverrideCursor = hidden ? Cursors.None : null;
+        SetSystemCursorHidden(hidden);
     }
 
     /// <summary>

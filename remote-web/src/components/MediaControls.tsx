@@ -5,10 +5,10 @@ import {
   Play,
   Volume2,
   Volume1,
-  VolumeX,
   Maximize2,
   Minimize2,
   SkipForward,
+  SkipBack,
   FastForward,
   ListVideo,
 } from "lucide-react";
@@ -16,10 +16,9 @@ import { RemoteAction } from "@/lib/protocol";
 
 interface MediaControlsProps {
   onAction: (action: RemoteAction) => void;
-  muted: boolean;
   playerActive?: boolean;
   disabled?: boolean;
-  /** Abre o modal de episódios do celular (envia OPEN_EPISODES na TV e exibe o modal). */
+  /** Abre o painel de episódios na TV (OPEN_EPISODES) e deixa o D-Pad livre para navegar na lista. */
   onOpenEpisodes?: () => void;
 }
 
@@ -35,7 +34,6 @@ function vibrate(ms = 12): void {
 
 export function MediaControls({
   onAction,
-  muted,
   playerActive = false,
   disabled = false,
   onOpenEpisodes,
@@ -49,9 +47,9 @@ export function MediaControls({
   const episodesDisabled = disabled || !playerActive;
 
   return (
-    <div className="space-y-1.5 select-none">
+    <div className="space-y-3 select-none">
       {/* Row 1: Main Volume & Play/Pause */}
-      <div className="grid grid-cols-3 gap-1.5">
+      <div className="grid grid-cols-3 gap-3">
         <button
           type="button"
           disabled={disabled}
@@ -82,51 +80,38 @@ export function MediaControls({
       </div>
 
       {/* Row 3: Player Actions — all 3 aligned in a single row */}
-      <div className="grid grid-cols-3 gap-1.5">
+      <div className="grid grid-cols-3 gap-3">
         <button
           type="button"
           disabled={disabled}
           onClick={handleTap("NEXT_EPISODE")}
-          className="flex h-9 items-center justify-center gap-1 rounded-xl bg-sky-950/50 border border-sky-500/35 px-1.5 text-[11px] font-medium text-sky-300 shadow-tactile active:scale-95 disabled:opacity-35 transition"
+          className="flex h-9 items-center justify-center gap-1 rounded-xl bg-violet-950/50 border border-violet-500/40 px-1.5 text-[11px] font-medium text-violet-300 shadow-tactile active:scale-95 disabled:opacity-35 transition"
         >
           <SkipForward className="h-3.5 w-3.5 shrink-0" />
           <span className="truncate">Próx. Ep.</span>
         </button>
         <button
           type="button"
-          disabled={episodesDisabled}
-          title={
-            playerActive
-              ? "Abrir lista de episódios"
-              : "Disponível quando um vídeo estiver reproduzindo"
-          }
-          onClick={() => {
-            if (episodesDisabled) return;
-            vibrate(14);
-            onOpenEpisodes?.();
-          }}
-          className={`flex h-9 items-center justify-center gap-1 rounded-xl border px-1.5 text-[11px] font-medium shadow-tactile active:scale-95 transition ${
-            playerActive && !disabled
-              ? "bg-sky-500/20 border-sky-400/60 text-sky-200"
-              : "bg-remote-surface/60 border-remote-border text-zinc-500 opacity-45 cursor-not-allowed"
-          }`}
+          disabled={disabled}
+          onClick={handleTap("PREV_EPISODE")}
+          className="flex h-9 items-center justify-center gap-1 rounded-xl bg-cyan-950/50 border border-cyan-500/40 px-1.5 text-[11px] font-medium text-cyan-300 shadow-tactile active:scale-95 disabled:opacity-35 transition"
         >
-          <ListVideo className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">Episódios</span>
+          <SkipBack className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">EP Anterior</span>
         </button>
         <button
           type="button"
           disabled={disabled}
           onClick={handleTap("SKIP_INTRO")}
-          className="flex h-9 items-center justify-center gap-1 rounded-xl bg-sky-950/50 border border-sky-500/35 px-1.5 text-[11px] font-medium text-sky-300 shadow-tactile active:scale-95 disabled:opacity-35 transition"
+          className="flex h-9 items-center justify-center gap-1 rounded-xl bg-amber-950/50 border border-amber-500/40 px-1.5 text-[11px] font-medium text-amber-300 shadow-tactile active:scale-95 disabled:opacity-35 transition"
         >
           <FastForward className="h-3.5 w-3.5 shrink-0" />
           <span className="truncate">Pular Intro</span>
         </button>
       </div>
 
-      {/* Row 3: Compact secondary utilities (Tela Cheia | Minimizar | Mudo) */}
-      <div className="grid grid-cols-3 gap-1.5">
+      {/* Row 3: Compact secondary utilities (Tela Cheia | Minimizar | Episódios) — Mudo fica na fileira superior, ao lado do Brilho */}
+      <div className="grid grid-cols-3 gap-3">
         <button
           type="button"
           disabled={disabled}
@@ -147,16 +132,25 @@ export function MediaControls({
         </button>
         <button
           type="button"
-          disabled={disabled}
-          onClick={handleTap("MUTE")}
-          className={`flex h-8 items-center justify-center gap-1.5 rounded-xl border px-1.5 text-[11px] font-medium active:scale-95 disabled:opacity-40 transition ${
-            muted
-              ? "bg-rose-500/20 border-rose-500/40 text-rose-200"
-              : "bg-remote-surface border-remote-border text-zinc-300"
+          disabled={episodesDisabled}
+          title={
+            playerActive
+              ? "Abrir lista de episódios"
+              : "Disponível quando um vídeo estiver reproduzindo"
+          }
+          onClick={() => {
+            if (episodesDisabled) return;
+            vibrate(14);
+            onOpenEpisodes?.();
+          }}
+          className={`flex h-8 items-center justify-center gap-1 rounded-xl border px-1.5 text-[11px] font-medium shadow-tactile active:scale-95 transition ${
+            playerActive && !disabled
+              ? "bg-sky-500/20 border-sky-400/60 text-sky-200"
+              : "bg-remote-surface/60 border-remote-border text-zinc-500 opacity-45 cursor-not-allowed"
           }`}
         >
-          <VolumeX className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">{muted ? "Sem Som" : "Mudo"}</span>
+          <ListVideo className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">Episódios</span>
         </button>
       </div>
     </div>

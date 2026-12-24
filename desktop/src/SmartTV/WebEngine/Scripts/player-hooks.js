@@ -110,6 +110,7 @@
   const ACTION_PATTERNS = {
     skipIntro: /pular\s+(a\s+)?(abertura|introdu[cç][aã]o|intro|recap|resumo)|skip\s+(intro|opening|recap)|saltar\s+(introducci[oó]n|apertura|intro)/i,
     nextEpisode: /pr[oó]ximo\s+(epis[oó]dio|cap[ií]tulo)|epis[oó]dio\s+seguinte|next\s+episode|siguiente\s+(episodio|cap[ií]tulo)|episodio\s+siguiente/i,
+    prevEpisode: /ep\.?\s*anterior|anterior\s+(epis[oó]dio|cap[ií]tulo)|epis[oó]dio\s+anterior|cap[ií]tulo\s+anterior|previous\s+(episode|ep)|prior\s+episode|episodio\s+anterior|anterior\s+(episodio|cap[ií]tulo)|cap[ií]tulo\s+previo/i,
     episodes: /(\bepis[oó]dios?\b|\btemporad(a|as)\b|\bcap[ií]tulos?\b|\bseason(s)?\b|\bepisode(s)?\b|lista\s+de\s+epis[oó]dios|selecionar\s+temporada|ver\s+epis[oó]dios)/i
   };
 
@@ -157,8 +158,8 @@
       ).replace(/\s+/g, ' ').trim();
 
       if (!label) continue;
-      // Never confuse "Next Episode" with the "Episodes" list button
-      if (kind === 'episodes' && ACTION_PATTERNS.nextEpisode.test(label)) continue;
+      // Never confuse "Next/Previous Episode" with the "Episodes" list button
+      if (kind === 'episodes' && (ACTION_PATTERNS.nextEpisode.test(label) || ACTION_PATTERNS.prevEpisode.test(label))) continue;
       if (re.test(label) && isVisibleElement(el)) return el;
     }
     return null;
